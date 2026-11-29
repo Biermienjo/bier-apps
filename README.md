@@ -17,6 +17,7 @@ The menus default to English. Select **Language → Romana** for Romanian withou
 | **Metil's HUD Apps** | 0.2.4 | Turn signals, native CarPlay ETA, and now-playing information |
 | **Waze ETA iOS** | 0.3.10 | Waze ETA, turns, roundabout exit number, lane guidance and forks |
 | **Speed Limit Romania** | 1.3.3 | Offline speed limits, cameras and priority signs, with Waze preferred when confirmed |
+| **Cluster Logo** | 0.1.0 | 93 adjustable BMW M-style badges, including custom M40e |
 | **Drive Temps** | 0.1.1 | Engine oil, coolant and supported gearbox oil on the HUD and cluster |
 | **Seat Comfort** | 0.1.2 | Automatic front-seat heating at a cold start |
 | **Waze CarPlay Reader** | 0.3.2 | Shared capture tool for Waze ETA iOS and the optional Speed Limit Romania source |
@@ -55,6 +56,12 @@ Media shows the current song and artist on the HUD, the active cluster map, or b
 
 Turn signals and native ETA schedule updates for the next visible change. Media checks artwork and playback availability while a track or demo is displayed.
 
+## Cluster Logo
+
+Select an emblem from **BMW M**, **M Performance**, **Electric M**, or **Custom**. The catalog includes the standalone M, classic M and Competition models, M40i, M40d, M50 and M60 variants, and the custom M40e. The satin-silver badges are drawn on the full 1920 × 720 cluster via `cluster-render`, with or without navigation or a cluster map. BMW display arbitration can temporarily hide the layer during vehicle warnings. When the full panel is active, iDrive may hide its stock cluster media widget.
+
+Choose **Preview logo** while stationary in READY to position the selected badge. Use the four direction buttons for 10 px steps, the size slider for heights from 14 to 56 px, or **Default position** to move it back to the top center. The preview ends when the vehicle moves, you leave the menu, or after 90 seconds. Enable **Show on cluster** to display the saved badge in READY. The live overlay starts switched off. [Badge references and credits](projects/sound-drive/apps/cluster_logo/NOTICE)
+
 ## Drive Temps
 
 Shows engine oil, coolant and gearbox oil as blue digits. Choose a horizontal row or a vertical column independently for the HUD and cluster, and adjust each display's position and size in **Drive Temps**. **Until warm** hides each sensor for the rest of the current READY cycle after it reaches its configured threshold. The starting thresholds are 80 °C for oil and coolant and 60 °C for gearbox oil. These are adjustable display thresholds, not model-specific operating limits. Choose **Always** to keep readings visible.
@@ -69,7 +76,9 @@ Experimental and specific to compatible BDC_G05 front heating. Seat-module check
 
 ## Build and verify
 
-Use the corresponding iDrive app kit in `projects/sound-drive` or `projects/speed-limit` and the OAP SDK expected by that kit. From the project directory, build with `python kit/tools/build.py <app-id>`. The app IDs are `hud_romania`, `waze_eta_ro`, `speed_limit` and `scaune_calde_ro`. MGU Store uses [mgu-repo.json](mgu-repo.json) to locate the build and its dependencies.
+Use the corresponding iDrive app kit in `projects/sound-drive` or `projects/speed-limit` and the OAP SDK expected by that kit. From the project directory, build with `python kit/tools/build.py <app-id>`. The app IDs are `cluster_logo`, `drive_temps`, `hud_romania`, `waze_eta_ro`, `speed_limit` and `scaune_calde_ro`. MGU Store uses [mgu-repo.json](mgu-repo.json) to locate the build and its dependencies.
+
+Run `node projects/sound-drive/kit/tools/test_cluster_logo.js` to verify the badge catalog, rendering and controls without the vehicle.
 
 Run `node projects/sound-drive/kit/tools/test_waze_eta_ro.js`, `node projects/speed-limit/kit/tools/test_speed_limit_ro.js` and `node projects/speed-limit/kit/tools/test_speed_limit_outputs.js` from the repository root for the primary regressions. The 0.3.0 reader was also replayed locally with 30, 80 and 130 km/h references, both fork directions (one mirrored), a full lane row and a partial lane row. Some public references use different screen dimensions. Their relevant crops were replayed within the known test layout, so this validates the glyphs rather than full-layout compatibility on the vehicle. [80 km/h](https://s1.cdn.autoevolution.com/images/news-gallery-860x/my-5-waze-settings-for-perfect-navigation-on-the-daily-commute-thumbnail_3.jpg) · [130 km/h and a fork, figure 6](https://rosap.ntl.bts.gov/view/dot/94253/dot_94253_DS1.pdf) · [Complete lane row](https://s1.cdn.autoevolution.com/images/news/google-brings-key-google-maps-feature-to-waze-on-android-auto-and-carplay-143166_1.jpg) · [Partial lane row](https://www.waze.com/discuss/t/lane-guidance-partially-displayed/281868)
 

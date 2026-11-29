@@ -1,0 +1,14 @@
+Cluster Logo uses app-drawn badge artwork in the approved satin-silver style.
+BMW M model names and the tricolor mark identify BMW vehicles. M40e and the
+abbreviated M40 are custom display options. Independent community project.
+
+Model references:
+https://www.bmw-m.com/en/topics/all-models.html
+https://www.bmw-m.com/de/topics/m-heritage.html
+https://individual.bmw-m.com/en-UK/colors
+https://newsroom.bmwgroup.com/global/the-new-bmw-x3-and-the-new-bmw-x4/
+https://www.press.bmwgroup.com/global/article/detail/T0266627EN/the-new-bmw-m550i-xdrive-additional-photos
+
+cluster_render_client.js: Copyright (C) 2026 Robert Nisipeanu, MPL-2.0.
+https://github.com/robertnisipeanu/idrive-apps/tree/main/native/cluster-render/js
+License text: https://mozilla.org/MPL/2.0/

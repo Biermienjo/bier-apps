@@ -5,12 +5,13 @@ const mgu = require('./kit/mgu');
 const { conditionOf } = require('./kit/car');
 const { ScaledCanvas } = require('./kit/canvas');
 const { ClusterRender } = require('./cluster_render_client');
-const { MAP, hostArea, mapDisplays } = require('./map-area');
+const { PANEL, CENTER, ORIGIN, hasPanel } = require('./kit/cluster-panel');
 const { displayPreview } = require('./kit/display-preview');
 const { menuLanguage } = require('./kit/menu-language');
 const { watchRetry } = require('./kit/watch-retry');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
+const READER_POLL_MS = 2000;
 const TEXTURE_SCALE = 3, GLASS_SCALE = 4;
 const CARD_FILL = [52, 52, 52, 232];
 const ETA_CARD = { margin: 7, top: 9, faceHeight: 34, radius: 11, shadowX: 1, shadowY: -1, spread: 6, shadowAlpha: 62 };
@@ -19,9 +20,9 @@ const SIZE = [70, 80, 90, 100, 110, 120, 130];
 const HUD = { x: 0, y: 0, w: 800, h: 480 };
 const PARTS = [
     { row: 'WE', enabled: 'hud', keys: ['x', 'y', 'size'], base: [220, 270], target: 'hud', w: 230, h: 46 },
-    { row: 'WE_CL', enabled: 'cluster', keys: ['clusterX', 'clusterY', 'clusterSize'], base: [544, 425], target: 'map', w: 270, h: 48 },
+    { row: 'WE_CL', enabled: 'cluster', keys: ['clusterX', 'clusterY', 'clusterSize'], base: [544, 425], target: 'panel', w: 270, h: 48 },
     { row: 'WE_TH', enabled: 'turnHud', keys: ['turnHudX', 'turnHudY', 'turnHudSize'], base: [415, 185], target: 'hud', w: 118, h: 44, turn: true },
-    { row: 'WE_TC', enabled: 'turnCluster', keys: ['turnClusterX', 'turnClusterY', 'turnClusterSize'], base: [544, 120], target: 'map', w: 138, h: 56, turn: true },
+    { row: 'WE_TC', enabled: 'turnCluster', keys: ['turnClusterX', 'turnClusterY', 'turnClusterSize'], base: [544, 120], target: 'panel', w: 138, h: 56, turn: true },
 ];
 const MOVES = { LEFT: [0, -10], RIGHT: [0, 10], UP: [1, -10], DOWN: [1, 10] };
 const STATUS = {
@@ -61,6 +62,7 @@ function request(command) {
         const socket = net.createConnection(SOCKET, () => socket.write(command + '\n'));
         socket.setTimeout(1500, () => socket.destroy(new Error('Request timed out')));
         socket.on('error', reject);
+        socket.on('close', () => reject(new Error('Reader disconnected')));
         socket.on('data', (part) => {
             result += part.toString('utf8');
             if (result.length > 1024) socket.destroy(new Error('Response too large'));
@@ -78,7 +80,7 @@ function stepOf(settings, part) {
 
 function bounds(settings, part, axis) {
     if (part.row === 'WE') return axis === 0 ? [150, 650] : [40, 440];
-    const area = part.target === 'hud' ? HUD : MAP;
+    const area = part.target === 'hud' ? HUD : CENTER;
     const extent = axis === 0 ? area.w : area.h, size = axis === 0 ? part.w : part.h;
     const margin = Math.ceil(size * SIZE[stepOf(settings, part)] / 200);
     return [margin, extent - margin];
@@ -89,16 +91,12 @@ function position(settings, part, axis) {
     return Number.isInteger(value) ? Math.max(min, Math.min(max, value)) : part.base[axis];
 }
 
-function placement(settings, part, area, hosted) {
-    let cx = position(settings, part, 0), cy = position(settings, part, 1);
-    let scale = SIZE[stepOf(settings, part)] / 100;
-    if (hosted) {
-        const sx = area.w / area.sw, sy = area.h / area.sh;
-        cx = area.x + (cx - area.sx) * sx;
-        cy = area.y + (cy - area.sy) * sy;
-        scale *= Math.min(sx, sy);
-    }
-    scale = Math.min(scale, area.w / part.w, area.h / part.h);
+function placement(settings, part) {
+    const cluster = part.target === 'panel';
+    const area = cluster ? PANEL : HUD;
+    const cx = position(settings, part, 0) + (cluster ? ORIGIN.x : 0);
+    const cy = position(settings, part, 1) + (cluster ? ORIGIN.y : 0);
+    const scale = SIZE[stepOf(settings, part)] / 100;
     const w = Math.round(part.w * scale), h = Math.round(part.h * scale);
     if (h < 16) return null;
     return { x: Math.max(area.x, Math.min(area.x + area.w - w, Math.round(cx - w / 2))),
@@ -141,7 +139,7 @@ function drawOverlay(part, value) {
     const lanes = value.lanes;
     const text = part.turn ? (value.demo ? 'Demo ' : '') + value.distance : (value.demo ? 'Demo  ' : '') + etaLabel(value);
     const style = { align: 'center', font: 'bold', literal: true };
-    const cluster = part.target === 'map';
+    const cluster = part.target === 'panel';
     const padding = cluster ? 14 : 9, margin = cluster ? TURN_CARD.margin : 1;
     const iconWidth = 28, leading = part.turn && value.kind !== 'lanes' ? iconWidth + (cluster ? 5 : 8) : 0;
     const maxTextWidth = w - 2 * (padding + margin) - leading;
@@ -178,7 +176,7 @@ function drawOverlay(part, value) {
     return Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
 }
 
-const isClusterEta = part => part.target === 'map' && !part.turn;
+const isClusterEta = part => part.target === 'panel' && !part.turn;
 
 function roundedDistance(dx, dy) {
     return dx > 0 && dy > 0 ? Math.sqrt(dx * dx + dy * dy) : Math.max(dx, dy);
@@ -239,7 +237,7 @@ function glassFrame(part, value, previous) {
 
 function background({ app, settings, signals, log }) {
     let data = { code: 'idle' }, pending = false, ready = false, stopped = false, leased = false;
-    let client, connected = false, host, maps, lastStatus = 0, asked = null;
+    let client, connected = false;
     const layers = new Map();
     const preview = displayPreview(signals, log, () => ready && !stopped, draw);
     const want = () => ready && PARTS.some(part => settings.get(part.enabled));
@@ -249,7 +247,7 @@ function background({ app, settings, signals, log }) {
     };
     function close() {
         const old = client;
-        client = null; connected = false; maps = host = null; asked = null;
+        client = null; connected = false;
         layers.clear();
         if (old) old.close();
     }
@@ -266,43 +264,17 @@ function background({ app, settings, signals, log }) {
         if (!values.size) { close(); return; }
         if (!client) {
             const active = client = new ClusterRender('waze_eta_ro');
-            active.on('ready', () => { if (client === active) { connected = true; asked = null; draw(); } });
-            active.on('disconnected', () => {
-                if (client !== active) return;
-                connected = false; maps = host = null;
-                PARTS.filter(part => part.target === 'map').forEach(drop);
-            });
-            active.on('host', (target, event) => {
-                if (client !== active || target !== 'map') return;
-                const next = hostArea(event, active.targets);
-                if (JSON.stringify(next) === JSON.stringify(host || null)) return;
-                if (maps) maps.panel = false;
-                host = next; asked = null; draw();
-            });
-            active.on('target', (target, state) => {
-                if (client !== active || target !== 'map' && target !== 'panel') return;
-                if (maps && state !== 'shown') maps[target] = false;
-                asked = null; draw();
-            });
-            active.on('status', (text) => {
-                if (client !== active) return;
-                maps = mapDisplays(text); lastStatus = Date.now(); draw();
-            });
+            active.on('ready', () => { if (client === active) { connected = true; draw(); } });
+            active.on('disconnected', () => { if (client === active) connected = false; });
             active.connect();
         }
         if (!connected) return;
-        if (now - lastStatus > 7000) maps = null;
-        if (Array.from(values.keys()).some(part => part.target === 'map') && (asked === null || now - asked >= 3000)) {
-            asked = now;
-            client.status();
-        }
         for (const part of PARTS) {
-            const hosted = part.target === 'map' && maps && maps.panel && host;
-            const target = hosted ? 'panel' : part.target;
-            const area = target === 'hud' ? HUD : hosted || (maps && maps.map && MAP);
-            const rect = values.has(part) && area && placement(settings, part, area, !!hosted);
+            const { target } = part;
+            const wanted = values.has(part) && (target !== 'panel' || hasPanel(client));
+            const rect = wanted && placement(settings, part);
             let layer = layers.get(part);
-            if (!rect || layer && layer.target !== target) { drop(part); layer = null; }
+            if (!rect) { drop(part); layer = null; }
             if (!rect) continue;
             const shape = JSON.stringify(rect);
             if (!layer) {
@@ -329,7 +301,8 @@ function background({ app, settings, signals, log }) {
         pending = true;
         const reading = want();
         try {
-            data = await request(reading ? 'start' : 'stop');
+            const maneuvers = PARTS.some(part => part.turn && settings.get(part.enabled));
+            data = await request(reading ? (maneuvers ? 'start' : 'eta') : 'stop');
             leased = reading;
         } catch (error) {
             data = Object.assign({}, data, { code: 'unavailable', captureDetail: error.code === 'EACCES' ? 'access-denied' :
@@ -341,7 +314,7 @@ function background({ app, settings, signals, log }) {
     }
     let timer = null;
     function pollWhileEnabled() {
-        if (want() && timer === null) timer = setInterval(tick, 1000);
+        if (want() && timer === null) timer = setInterval(tick, READER_POLL_MS);
         if (!want() && timer !== null) { clearInterval(timer); timer = null; }
     }
     function tick() { pollWhileEnabled(); draw(); refresh(); }
@@ -355,7 +328,7 @@ function background({ app, settings, signals, log }) {
         if (!pending && leased) request('stop').catch(() => {});
         condition.stop();
     });
-    return { refresh, preview, snapshot: () => ({ data, ready, clusterVisible: PARTS.some(part => part.target === 'map' && layers.has(part)) }) };
+    return { refresh, preview, snapshot: () => ({ data, ready, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
 }
 
 function start(ctx) {
@@ -403,8 +376,8 @@ function start(ctx) {
             t(...(STATUS[data.code] || STATUS.idle)) + (diagnostic ? ' · ' + diagnostic : '');
         show('text', 'WE_STATUS', status);
         show('text', 'WE_ETA', data.eta ? etaLabel(data.eta) : t('Estimated arrival', 'Sosire estimata') + ' · —');
-        show('text', 'WE_MAP_STATUS', state.clusterVisible ? t('Waze overlay on map', 'Afisaj Waze pe harta') :
-            t('Waiting for the cluster map', 'Asteapta harta din bord'));
+        show('text', 'WE_MAP_STATUS', state.clusterVisible ? t('Waze overlay on cluster', 'Afisaj Waze pe bord') :
+            t('Waiting for cluster overlay', 'Asteapta afisajul pe bord'));
         show('text', 'WE_DEMO_STATUS', background && background.preview.current() ?
             t('Demo active', 'Demo activ') : t('Demo requires READY and standstill', 'Demo disponibil in READY cu masina oprita'));
         show('enabled', 'WE_DEMO_STOP', !!selected());

@@ -3,7 +3,19 @@
 const assert = require('assert');
 const EventEmitter = require('events');
 const spec = require('../../apps/hud_romania/app.json');
-const { wireMenu } = require('../../apps/hud_romania/media-menu');
+const Module = require('module');
+const mediaViewFile = require.resolve('../../apps/hud_romania/media-view');
+const load = Module._load;
+let wireMenu;
+try {
+    Module._load = function (request, parent, isMain) {
+        if (request === './kit/cluster-panel' && parent.filename === mediaViewFile) return require('../runtime/cluster-panel');
+        return load.call(this, request, parent, isMain);
+    };
+    ({ wireMenu } = require('../../apps/hud_romania/media-menu'));
+} finally {
+    Module._load = load;
+}
 
 const { menuLanguage } = require('../runtime/menu-language');
 const [home, mediaPage, indicators, eta] = spec.screens;

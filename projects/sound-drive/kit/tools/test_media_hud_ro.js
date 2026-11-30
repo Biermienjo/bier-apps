@@ -7,15 +7,24 @@ const vm = require('vm');
 const { Canvas, ScaledCanvas } = require('../runtime/canvas');
 const { conditionOf } = require('../runtime/car');
 const { decodeTrack } = require('../../apps/hud_romania/media');
+const mediaView = { exports: {} };
+vm.runInNewContext(fs.readFileSync(require.resolve('../../apps/hud_romania/media-view'), 'utf8'), {
+    module: mediaView, Buffer,
+    require: name => name.startsWith('./kit/') ? require('../runtime/' + name.slice(6)) :
+        require('../../apps/hud_romania/' + name.slice(2)),
+});
 const mediaServicePath = require.resolve('../../apps/hud_romania/media-service');
 const mediaService = { exports: {} };
 vm.runInNewContext(fs.readFileSync(mediaServicePath, 'utf8'), {
     module: mediaService, clearInterval, setInterval,
-    require: name => name.startsWith('./kit/') ? require('../runtime/' + name.slice(6)) :
-        require('../../apps/hud_romania/' + name.slice(2)),
+    require: name => {
+        if (name.startsWith('./kit/')) return require('../runtime/' + name.slice(6));
+        if (name === './media-view') return mediaView.exports;
+        return require('../../apps/hud_romania/' + name.slice(2));
+    },
 });
 const { startService } = mediaService.exports;
-const { fitText, drawTrack } = require('../../apps/hud_romania/media-view');
+const { fitText, drawTrack } = mediaView.exports;
 const { AlbumArt } = require('../../apps/hud_romania/album-art');
 
 const song = { title: 'Și dacă', artist: 'Țapinarii' };
@@ -140,7 +149,7 @@ async function verify() {
         values.positionX = -120;
         values.positionY = 200;
         changed();
-        assert.deepStrictEqual(cr.change, { x: 180, y: 172, w: 200, h: 56 });
+        assert.deepStrictEqual({ ...cr.change }, { x: 180, y: 172, w: 200, h: 56 });
         assert.strictEqual(cr.frames.length, 1, 'changing position reuses the pixels');
         player.currentItemMetadata({ title: 'Altă melodie', artist: 'Alt artist' });
         assert.strictEqual(cr.frames.length, 2);
@@ -149,31 +158,22 @@ async function verify() {
         assert.strictEqual(cr.change.w, 300, 'even the largest HUD text stays compact');
         values.show = 'both';
         changed();
-        assert.ok(cr.asked);
-        cr.emit('status', 'layer 8 video of waze-on-cluster on map, content z 0: shown');
-        assert.deepStrictEqual([cr.spec.target, cr.spec.x, cr.spec.y], ['map', 419, 51]);
+        assert.ok(!cr.asked, 'media never polls the map status');
+        assert.deepStrictEqual([cr.spec.target, cr.spec.x, cr.spec.y], ['panel', 835, 171]);
         assert.deepStrictEqual([cr.spec.iw, cr.spec.ih, cr.spec.sampling], [500, 136, 'bilinear']);
         const boardFrame = cr.frames[cr.frames.length - 1];
         assert.strictEqual(boardFrame.length, 500 * 136 * 4);
-        assert.ok(hasBackground(boardFrame), 'the map uses a high-resolution translucent pill');
+        assert.ok(hasBackground(boardFrame), 'the panel uses a high-resolution translucent card');
         values.clusterSize = 150;
         changed();
         assert.strictEqual(cr.change.w, 375, 'board media stays narrow at maximum size');
-        values.clusterSize = 100;
-        const host = { into: 'panel', shown: 1, x: 440, y: 150, w: 544, h: 240 };
-        cr.emit('host', 'map', host);
-        cr.emit('status', 'layer 8 video of unrelated on panel, content z 0: shown');
-        assert.strictEqual(cr.specs.length, 2);
-        cr.emit('status', 'layer 8 video of waze-on-cluster on panel, content z 0: shown');
-        assert.deepStrictEqual([cr.spec.target, cr.spec.x, cr.spec.y, cr.spec.w, cr.spec.h, cr.spec.iw, cr.spec.ih],
-            ['panel', 650, 176, 125, 34, 500, 136]);
         values.clusterX = -200;
         values.clusterSize = 80;
         changed();
-        assert.strictEqual(cr.change.w, 100);
-        assert.strictEqual(cr.change.x, 562);
+        assert.strictEqual(cr.change.w, 200);
+        assert.strictEqual(cr.change.x, 660);
         cr.emit('status', 'layer 8 video of waze-on-cluster on panel, content z 0: stalled');
-        assert.ok(cr.removed.includes(3) && !cr.removed.includes(1), 'stalled map drops only the board layer');
+        assert.strictEqual(cr.removed.length, 0, 'a stalled map does not drop the board layer');
         player.playerState('PLAYER_STATE_PAUSE');
         assert.ok(cr.dropped && cr.closed);
         assert.strictEqual(service.track(), null);

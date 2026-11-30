@@ -31,6 +31,11 @@ class AlbumArt {
         this.last = null;
     }
 
+    needsRetry() {
+        const slot = this.current;
+        return !!(slot && !slot.image && (slot.pending || slot.attempts < 4));
+    }
+
     get(track, enabled) {
         if (!enabled || !track || !COVER_PATH.test(track.cover || '')) {
             this.current = null;

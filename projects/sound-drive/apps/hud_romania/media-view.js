@@ -1,6 +1,6 @@
 'use strict';
 
-const { MAP, hostArea, mapDisplays } = require('./map-area');
+const { PANEL, ORIGIN, hasPanel } = require('./kit/cluster-panel');
 const { AlbumArt } = require('./album-art');
 
 const HUD_TEXTURE = { w: 200, h: 56, scale: 1 };
@@ -91,35 +91,10 @@ class MediaOutput {
             client.on('ready', () => {
                 if (client !== this.client) return;
                 this.ready = true;
-                this.lastAsked = null;
                 this.update(this.last.track, this.last.settings);
             });
             client.on('disconnected', () => {
-                if (client !== this.client) return;
-                this.ready = false;
-                this.host = null;
-                this.map = null;
-                this.drop('cluster');
-            });
-            client.on('host', (target, event) => {
-                if (client !== this.client || target !== 'map') return;
-                this.host = hostArea(event, client.targets);
-                this.map = null;
-                this.lastAsked = null;
-                this.drop('cluster');
-                this.update(this.last.track, this.last.settings);
-            });
-            client.on('target', (target, state) => {
-                if (client !== this.client || target !== 'panel' && target !== 'map') return;
-                if (this.map && state !== 'shown') this.map[target] = false;
-                this.lastAsked = null;
-                this.update(this.last.track, this.last.settings);
-            });
-            client.on('status', (text) => {
-                if (client !== this.client) return;
-                this.map = mapDisplays(text);
-                this.lastStatus = Date.now();
-                this.update(this.last.track, this.last.settings);
+                if (client === this.client) this.ready = false;
             });
             client.connect();
         }
@@ -132,28 +107,13 @@ class MediaOutput {
             400 + position(settings, hudPosition.x), position(settings, hudPosition.y),
             bounded(settings.get(hudPosition.size), 100, 60, 150) / 100, HUD_TEXTURE);
         this.sync('hud', 'hud', hud, track, cover);
-        if (show === 'hud') { this.drop('cluster'); return; }
+        if (show === 'hud' || !hasPanel(this.client)) { this.drop('cluster'); return; }
 
-        const now = Date.now();
-        if (now - this.lastStatus > 7000) this.map = null;
-        if (this.lastAsked === null || now - this.lastAsked >= 3000) {
-            this.lastAsked = now;
-            this.client.status();
-        }
-        const target = this.map && this.map.panel && this.host ? 'panel' : 'map';
-        if (!this.map || !this.map[target]) { this.drop('cluster'); return; }
-        const clusterPosition = PLACEMENT.cluster;
-        let cx = 544 + position(settings, clusterPosition.x);
-        let cy = position(settings, clusterPosition.y);
-        let scale = bounded(settings.get(clusterPosition.size), 100, 60, 150) / 100;
-        const area = target === 'panel' ? this.host : MAP;
-        if (target === 'panel') {
-            const horizontal = area.w / area.sw, vertical = area.h / area.sh;
-            cx = area.x + (cx - area.sx) * horizontal;
-            cy = area.y + (cy - area.sy) * vertical;
-            scale *= Math.min(horizontal, vertical);
-        }
-        this.sync('cluster', target, place(area, cx, cy, scale, CLUSTER_TEXTURE), track, cover);
+        const cluster = PLACEMENT.cluster;
+        const x = PANEL.w / 2 + position(settings, cluster.x);
+        const y = ORIGIN.y + position(settings, cluster.y);
+        const scale = bounded(settings.get(cluster.size), 100, 60, 150) / 100;
+        this.sync('cluster', 'panel', place(PANEL, x, y, scale, CLUSTER_TEXTURE), track, cover);
     }
 
     sync(name, target, rect, track, cover) {
@@ -198,10 +158,6 @@ class MediaOutput {
         this.client = null;
         if (client) client.close();
         this.ready = false;
-        this.host = null;
-        this.map = null;
-        this.lastAsked = null;
-        this.lastStatus = 0;
         this.artwork.get(null, false);
     }
 }

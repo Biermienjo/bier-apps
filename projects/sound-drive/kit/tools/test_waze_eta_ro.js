@@ -117,6 +117,20 @@ assert.notStrictEqual(missingGate.captureToken(), null);
 missingGate.setFront(true);
 assert.notStrictEqual(missingGate.captureToken(), initial);
 
+const changing = state(() => time);
+changing.start('navigation', false);
+changing.setFront(true);
+const changingToken = changing.captureToken();
+changing.result(changingToken, { ...synthetic, distance: '1.2 km' }, null, left);
+time += 4000;
+changing.result(changingToken, { ...synthetic, distance: '950 m' }, null, left);
+assert.strictEqual(changing.snapshot().eta.distance, '950 m', 'a moving distance does not prevent ETA confirmation');
+assert.strictEqual(changing.snapshot().turn, null, 'ETA alone does not require or expose maneuver recognition');
+changing.setFront(false);
+time += LEASE;
+changing.start();
+assert.strictEqual(changing.captureToken(), null, 'a new lease preserves a known native screen');
+
 const dual = state(() => time);
 dual.start();
 dual.start('limit');
@@ -147,6 +161,7 @@ dual.result(dualToken, null, 'no-eta', null, 80);
 time += 4000;
 dual.result(dualToken, null, 'no-eta', null, 80);
 assert.strictEqual(dual.snapshot().limit.kmh, 80, 'speed confirmation is independent of arrival-clock OCR');
+dual.start();
 const laneTest = { ...left, lanes: [{ kind: 'left', active: true }, { kind: 'straight', active: false }] };
 dual.result(dualToken, synthetic, null, left);
 dual.result(dualToken, synthetic, null, laneTest);
@@ -260,15 +275,16 @@ async function testReaderScheduling() {
     assert.strictEqual(timers.size, 0, 'in-flight capture is not duplicated');
     finishCapture({ code: 1 });
     assert.strictEqual(timers.size, 1);
+    assert.strictEqual(timers.values().next().value.delay, 8000, 'a failed screen grab backs off');
     screen('NATIVE');
     assert.strictEqual(timers.size, 0, 'native screen stops capture scheduling');
     screen('PROJECTED');
     command('stop');
-    fireTimer(4000);
+    fireTimer(0);
     assert.strictEqual(captures, 2, 'the limit lease keeps capturing independently');
     finishCapture({ code: 1 });
     now += LEASE;
-    fireTimer(4000);
+    fireTimer(8000);
     assert.strictEqual(captures, 2);
     assert.strictEqual(timers.size, 0, 'an expired lease does not rearm capture');
 }
@@ -333,7 +349,7 @@ async function testHud() {
         './kit/watch-retry': require('../runtime/watch-retry'),
         './kit/car': { conditionOf: (n) => n },
         './kit/canvas': { ScaledCanvas: RecordingCanvas },
-        './map-area': require('../../apps/waze_eta_ro/map-area'),
+        './kit/cluster-panel': require('../runtime/cluster-panel'),
         './cluster_render_client': { ClusterRender: Renderer },
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../apps/waze_eta_ro/main.js'), 'utf8'), {
@@ -367,9 +383,8 @@ async function testHud() {
     const flush = () => new Promise(resolve => setImmediate(resolve));
     await flush();
     assert.deepStrictEqual(commands, ['start']);
-    assert.deepStrictEqual(targets.map(x => x.target), ['hud']);
-    renderer.emit('status', 'layer 1 video of waze-on-cluster on map, content z 0: shown');
-    assert.deepStrictEqual(targets.map(x => x.target), ['hud', 'map', 'map']);
+    assert.deepStrictEqual(targets.map(x => x.target), ['hud', 'panel', 'panel'], 'cluster cards do not need map events');
+    assert.deepStrictEqual([targets[1].x, targets[1].y], [825, 521], 'saved map-relative position is translated to the panel');
     assert.deepStrictEqual(draws, ['09:48  ·  27 min  ·  25 km', '09:48  ·  27 min  ·  25 km', '70 m']);
     const etaCenterRow = targets[1].ih / 2, turnCenterRow = targets[2].ih / 2;
     const etaEdges = edges(2, etaCenterRow), turnEdges = edges(3, turnCenterRow);
@@ -446,13 +461,17 @@ async function testHud() {
     await flush();
     renderer.emit('host', 'map', { into: 'panel', shown: 1, x: 100, y: 30, w: 900, h: 400 });
     renderer.emit('status', 'layer 1 video of robertn_waze_cluster on panel, content z 0: shown');
-    assert.deepStrictEqual(targets.slice(-2).map(x => x.target), ['panel', 'panel']);
+    assert.strictEqual(targets.length, 3, 'map host changes do not rebuild the layers');
     payload = { eta: payload.eta, turn: Object.assign({ at: Date.now() }, roundabout) };
     tick(); await flush();
     assert.deepStrictEqual(draws.slice(-2), ['1', '100 m']);
     payload = { eta: payload.eta, turn: null };
     tick(); await flush();
-    assert.ok(dropped.includes(5), 'turn disappears independently of ETA');
+    assert.ok(dropped.includes(3), 'turn disappears independently of ETA');
+    config.turnCluster = false;
+    changed();
+    await flush();
+    assert.strictEqual(commands.slice(-1)[0], 'eta', 'the overlay asks the reader to skip maneuvers when unused');
     const menu = new Map(), shown = [];
     let onVisible;
     const spec = require('../../apps/waze_eta_ro/app.json');
@@ -494,5 +513,5 @@ async function testHud() {
 }
 
 testReaderScheduling().then(testHud).then(() => {
-    console.log('Waze: citire automată, sosire, viraje, poziții independente și hartă găzduită verificate');
+    console.log('Waze: citire automată, sosire, viraje, poziții independente și afișare fără hartă verificate');
 }).catch((err) => { console.error(err); process.exitCode = 1; });

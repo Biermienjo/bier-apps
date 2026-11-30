@@ -5,6 +5,8 @@ const net = require('net');
 const { execFile } = require('child_process');
 const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, hasWazeDock } = require('./ocr');
 const INTERVAL = 4000;
+const MAX_BACKOFF = 24000;
+const CAPTURE_TIMEOUT = 4500;
 const KEEP = 120000;
 const TURN_KEEP = 9500;
 const LEASE = 12000;
@@ -14,9 +16,21 @@ const FRAME = '/run/waze-eta-reader/frame.rgb';
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const SIZES = [[1920, 720], [1280, 480], [1440, 540], [960, 360]];
 
+function metres(distance) {
+    const match = /^(\d+(?:[.,]\d+)?) (km|m|mi)$/.exec(distance);
+    return match ? Number(match[1].replace(',', '.')) * { m: 1, km: 1000, mi: 1609.344 }[match[2]] : NaN;
+}
+
+function sameTrip(previous, current) {
+    // The distance can change between good frames, particularly near arrival.
+    return previous.layout === current.layout && previous.arrival === current.arrival &&
+        previous.duration === current.duration &&
+        (previous.distance === current.distance || Math.abs(metres(previous.distance) - metres(current.distance)) <= 300);
+}
+
 function state(now) {
     const ends = { navigation: 0, limit: 0 };
-    let front = null, bootstrap = 0, generation = 0, guidance = false;
+    let front = null, bootstrap = 0, generation = 0, guidance = false, maneuvers = false;
     let last = null, candidate = null, code = 'idle';
     let lastTurn = null, candidateTurn = null, missedTurn = false;
     let candidateLanes = '';
@@ -27,14 +41,17 @@ function state(now) {
     const active = () => leased('navigation') || leased('limit');
     const canCapture = () => front === true || (front === null && (guidance || now() < bootstrap));
     return {
-        start(channel = 'navigation') {
+        start(channel = 'navigation', turns = true) {
             if (!active()) {
                 bootstrap = now() + START_WINDOW;
-                if (front === false) front = null;
                 generation++; last = null; candidate = null; code = 'waiting';
                 clearTurn(); clearLimit();
             }
             if (channel === 'limit' && !leased('limit')) clearLimit();
+            if (channel === 'navigation') {
+                if (maneuvers && !turns) clearTurn();
+                maneuvers = turns;
+            }
             ends[channel] = now() + LEASE;
         },
         stop() {
@@ -44,14 +61,15 @@ function state(now) {
             if (!active()) { generation++; code = 'idle'; clearLimit(); }
         },
         setFront(value) {
-            if (value === front) return;
+            if (value === front) return false;
             front = value; generation++; candidate = null; code = value ? 'waiting' : 'hidden';
             clearTurn(); clearLimit();
+            return true;
         },
         setGuidance(value) { guidance = value === true || value === 1; },
         captureToken() { return active() && canCapture() ? generation : null; },
         wantsLimit: () => leased('limit'),
-        wantsNavigation: () => leased('navigation'),
+        wantsManeuvers: () => leased('navigation') && maneuvers,
         result(token, value, reason, turn, limit, capturedAt = now()) {
             if (!active() || !canCapture() || token !== generation) return;
             if (!leased('limit') || !limit) clearLimit();
@@ -62,7 +80,8 @@ function state(now) {
                     { kmh: limit, at: capturedAt, since: previous.at } : null;
                 candidateLimit = { kmh: limit, at: capturedAt };
             }
-            if (!value || !turn) {
+            if (!leased('navigation')) return;
+            if (!maneuvers || !value || !turn) {
                 if (missedTurn) clearTurn();
                 else {
                     missedTurn = true; candidateTurn = null; candidateLanes = '';
@@ -83,25 +102,24 @@ function state(now) {
                 candidateTurn = key;
                 candidateLanes = laneKey;
             }
-            const wasLive = code === 'live';
             code = value ? 'confirming' : reason;
             if (!value) { candidate = null; return; }
             const key = [value.arrival, value.duration, value.distance].join('|');
-            if (candidate === key || (wasLive && last && last.key === key)) {
+            if (candidate && capturedAt >= candidate.at && capturedAt - candidate.at <= LEASE && sameTrip(candidate.eta, value)) {
                 last = { key, arrival: value.arrival, duration: value.duration, distance: value.distance,
                     layout: value.layout, at: now() };
                 code = 'live';
             }
-            candidate = key;
+            candidate = { eta: value, at: capturedAt };
         },
         snapshot() {
             if (!active()) return { code: 'idle', active: false };
             const age = last ? now() - last.at : Infinity;
             const limitAge = lastLimit ? now() - lastLimit.at : Infinity;
             return { code: canCapture() ? code : front === null ? 'no-screen-event' : 'hidden', active: true,
-                eta: age >= 0 && age < KEEP ? last : null,
+                eta: leased('navigation') && age >= 0 && age < KEEP ? last : null,
                 limit: leased('limit') && canCapture() && limitAge >= 0 && limitAge < LIMIT_KEEP ? lastLimit : null,
-                turn: canCapture() && lastTurn && now() - lastTurn.at < TURN_KEEP ? lastTurn : null };
+                turn: leased('navigation') && maneuvers && canCapture() && lastTurn && now() - lastTurn.at < TURN_KEEP ? lastTurn : null };
         },
     };
 }
@@ -134,7 +152,10 @@ function run() {
         const screen = (value) => {
             if (gate !== proxy) return;
             const owner = value && typeof value === 'object' ? value.screenOwner : value;
-            if (owner === 0 || owner === 'PROJECTED') probe.setFront(true);
+            if ((owner === 0 || owner === 'PROJECTED') && probe.setFront(true)) {
+                captureFailures = 0;
+                nextCapture = 0;
+            }
             if (owner === 1 || owner === 'NATIVE') probe.setFront(false);
             scheduleCapture();
         };
@@ -166,7 +187,7 @@ function run() {
         }
     }
 
-    let capturing = false, timer = null, nextCapture = 0;
+    let capturing = false, timer = null, nextCapture = 0, captureFailures = 0;
     let captureDetail = '';
     function clearFrame() { try { fs.unlinkSync(FRAME); } catch (error) {} }
     function scheduleCapture() {
@@ -178,26 +199,35 @@ function run() {
         if (capturing || timer !== null) return;
         timer = setTimeout(() => { timer = null; capture(); }, Math.max(0, nextCapture - Date.now()));
     }
+    function failedCapture(token, detail, code = 'capture-failed') {
+        captureDetail = detail;
+        captureFailures++;
+        // Do not keep a struggling compositor busy by starting another grab immediately.
+        const delay = Math.min(MAX_BACKOFF, INTERVAL * Math.pow(2, Math.min(captureFailures, 3)));
+        nextCapture = Date.now() + delay;
+        probe.result(token, null, code);
+    }
     function capture() {
         const token = probe.captureToken(), capturedAt = Date.now();
         if (capturing || token === null) return;
         capturing = true;
         nextCapture = capturedAt + INTERVAL;
         clearFrame();
-        execFile('/usr/bin/winston-grabber', ['-s', 'center', '-n', '1', FRAME], { timeout: 6000 }, (error) => {
+        execFile('/usr/bin/winston-grabber', ['-s', 'center', '-n', '1', FRAME], { timeout: CAPTURE_TIMEOUT, killSignal: 'SIGKILL' }, (error) => {
             try {
                 if (token !== probe.captureToken()) return;
                 if (error) {
-                    captureDetail = error.killed ? 'capture-timeout' : error.code === 'ENOENT' ? 'missing-capture-tool' :
+                    const detail = error.killed ? 'capture-timeout' : error.code === 'ENOENT' ? 'missing-capture-tool' :
                         Number.isInteger(error.code) ? 'exit:' + error.code : 'capture-start-failed';
-                    probe.result(token, null, 'capture-failed'); return;
+                    failedCapture(token, detail);
+                    return;
                 }
                 const size = fs.statSync(FRAME).size;
                 const base = Math.sqrt(size / 96);
                 const dims = SIZES.find(([w, h]) => w * h * 4 === size) ||
                     (Number.isInteger(base) && base >= 100 && base <= 320 ? [base * 8, base * 3] : null);
                 captureDetail = dims ? dims.join(' × ') : size + ' bytes';
-                if (!dims) { probe.result(token, null, 'capture-format'); return; }
+                if (!dims) { failedCapture(token, captureDetail, 'capture-format'); return; }
                 const frame = fs.readFileSync(FRAME);
                 if (!templates) templates = model([require('./eta-atlas.json')]);
                 const eta = readEta(frame, dims[0], dims[1], templates);
@@ -207,12 +237,12 @@ function run() {
                         readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null;
                     if (layout) limit = readSpeedLimit(frame, dims[0], dims[1], templates, layout);
                 }
-                const turn = eta && probe.wantsNavigation() ? readTurn(frame, dims[0], dims[1], templates, eta.layout) : null;
+                const turn = eta && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, eta.layout) : null;
+                captureFailures = 0;
                 probe.result(token, eta, 'no-eta', turn, limit, capturedAt);
             } catch (err) {
                 console.warn('ETA read: ' + err.message);
-                captureDetail = err.code === 'ENOENT' ? 'no-frame' : 'unreadable-frame';
-                probe.result(token, null, 'capture-failed');
+                failedCapture(token, err.code === 'ENOENT' ? 'no-frame' : 'unreadable-frame');
             } finally { clearFrame(); capturing = false; scheduleCapture(); }
         });
     }
@@ -227,12 +257,15 @@ function run() {
             if (!input.endsWith('\n')) return;
             socket.pause();
             const command = input.slice(0, -1);
-            if (command === 'start') { if (!probe.snapshot().active) captureDetail = ''; probe.start(); }
+            if (command === 'start' || command === 'eta') {
+                if (!probe.snapshot().active) captureDetail = '';
+                probe.start('navigation', command === 'start');
+            }
             else if (command === 'stop') probe.stop();
             else if (command === 'limit') probe.start('limit');
             else if (command !== 'get') { socket.destroy(); return; }
             socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail })) + '\n');
-            if (command === 'start' || command === 'limit') refreshGuidance();
+            if (command === 'start' || command === 'eta' || command === 'limit') refreshGuidance();
             scheduleCapture();
         });
     });

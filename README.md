@@ -8,29 +8,29 @@ One MGU Store source for BMW head units running iDrive 7 (MGU/ID7).
 
 1. Open **Sources** in MGU Store and add `metil31/idrive-apps`.
 2. Select the **mgu-romania** branch and refresh the source.
-3. Install or update only the apps you want. MGU Store resolves their declared tool dependencies. For HUD and cluster overlays, make [cluster-render](https://github.com/robertnisipeanu/idrive-apps) available in your sources. To show overlays on the cluster map, keep a compatible **Maps on cluster** map active in the instrument cluster.
+3. Install or update only the apps you want. MGU Store resolves their declared tool dependencies. For HUD and cluster overlays, make [cluster-render](https://github.com/robertnisipeanu/idrive-apps) available in your sources.
 
-The menus default to English. Select **Language → Romana** for Romanian without diacritics. Position controls move overlays in 10-pixel steps where provided. Move and resize each screen independently. Demos are for a stationary vehicle and stop when you leave their settings page, start moving, or reach the 90-second limit. A cluster-map demo needs an active map.
+The menus default to English. Select **Language → Romana** for Romanian without diacritics. Position controls move overlays in 10-pixel steps where provided. Move and resize each screen independently. Demos are for a stationary vehicle and stop when you leave their settings page, start moving, or reach the 90-second limit.
 
 | App | Current version | Function |
 | --- | --- | --- |
-| **Metil's HUD Apps** | 0.2.4 | Turn signals, native CarPlay ETA, and now-playing information |
-| **Waze ETA iOS** | 0.3.10 | Waze ETA, turns, roundabout exit number, lane guidance and forks |
+| **Metil's HUD Apps** | 0.2.5 | Turn signals, native CarPlay ETA, and now-playing information |
+| **Waze ETA iOS** | 0.3.11 | Waze ETA, turns, roundabout exit number, lane guidance and forks |
 | **Speed Limit Romania** | 1.3.3 | Offline speed limits, cameras and priority signs, with Waze preferred when confirmed |
-| **Cluster Logo** | 0.1.0 | 93 adjustable BMW M-style badges, including custom M40e |
+| **Cluster Logo** | 0.1.1 | 94 adjustable BMW M-style badges, including custom M40e and Mișu |
 | **Drive Temps** | 0.1.1 | Engine oil, coolant and supported gearbox oil on the HUD and cluster |
 | **Seat Comfort** | 0.1.2 | Automatic front-seat heating at a cold start |
-| **Waze CarPlay Reader** | 0.3.2 | Shared capture tool for Waze ETA iOS and the optional Speed Limit Romania source |
+| **Waze CarPlay Reader** | 0.3.3 | Shared capture tool for Waze ETA iOS and the optional Speed Limit Romania source |
 
 ## Waze ETA iOS
 
-Enable arrival and maneuvers independently for the windshield HUD and the cluster map. Keep an active Waze route visible on the centre CarPlay screen. The reader samples approximately every four seconds and supports the tested 8:3 CarPlay layout. Use the built-in demos to position ETA, left and right turns, roundabouts, lanes and forks independently of Waze.
+Enable arrival and maneuvers independently for the windshield HUD and the full instrument cluster. The card can stay visible when you change the cluster view. Keep an active Waze route visible on the centre CarPlay screen. The reader samples approximately every four seconds and supports the tested 8:3 CarPlay layout. Use the built-in demos to position ETA, left and right turns, roundabouts, lanes and forks independently of Waze.
 
-Cluster-map ETA and maneuver cards use nearly opaque charcoal backgrounds with rounded corners and a soft drop shadow. Their backgrounds fit the guidance and let a little of the map colour show through. ETA renders to a 1080 × 192 texture at 4× scale and sends only the changed region when the label updates. The HUD and maneuver overlays use 3× textures. The reader schedules captures only while an app requests data and the CarPlay capture gate permits it.
+Cluster ETA and maneuver cards use nearly opaque charcoal backgrounds with rounded corners and a soft drop shadow. Their backgrounds fit the guidance and let a little of the map colour show through. ETA renders to a 1080 × 192 texture at 4× scale and sends only the changed region when the label updates. The HUD and maneuver overlays use 3× textures. The reader schedules one capture at a time, only while an app requests data and the CarPlay capture gate permits it. Capture failures back off from 8 to 24 seconds. ETA-only mode skips maneuver OCR.
 
 - For a fork, the recommended branch is white and the other branch is muted. A roundabout shows the exit number inside a small circle next to the distance.
 - Experimental lane recognition looks for the lane row inside the full-screen Waze maneuver card. It can distinguish a recommended turn within a lane that also allows going straight. Unrecognized rows and rows without a distinguishable recommendation are omitted.
-- New maneuvers and lane rows require two matching readings. An isolated missed frame can briefly retain a confirmed turn, without retaining the missing lane row. Changing away from the centre CarPlay screen stops live readings. The last verified ETA can remain visible for up to two minutes from its last valid capture.
+- ETA accepts two consistent readings with a small distance change. New maneuvers and lane rows require two matching readings. An isolated missed frame can briefly retain a confirmed turn, without retaining the missing lane row. Changing away from the centre CarPlay screen stops live readings. The last verified ETA can remain visible for up to two minutes from its last valid capture.
 
 The capture reads the **centre display**. The separate cluster video can remain visible while iDrive shows an unrelated app, but on the tested configuration it contains the map and route only. Continuous off-screen access to the centre CarPlay guidance is still unverified on the vehicle. [Apple's instrument-cluster scene documentation](https://developer.apple.com/documentation/carplay/cptemplateapplicationinstrumentclusterscene) · [Maps on cluster's separate video pipeline](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/waze-on-cluster/README.md)
 
@@ -52,13 +52,13 @@ See [data provenance and verification](projects/speed-limit/VERIFICARE.md) for t
 
 The native iDrive menu has separate pages for **Media**, **Turn signals**, and **Native CarPlay ETA**. The native ETA uses route estimates sent directly to iDrive by compatible navigation apps. Waze ETA iOS reads the visible Waze interface separately.
 
-Media shows the current song and artist on the HUD, the active cluster map, or both, with independent position and size. Album art is optional and depends on the source. On the cluster map, the rounded background fits the title, artist and cover. On the HUD, Media remains transparent behind its text. Enable **Show song and artist** in the Media page. If the old standalone Media HUD app is still installed, turn off its display before enabling the merged one. [Credits and licenses](projects/sound-drive/apps/hud_romania/NOTICE)
+Media shows the current song and artist on the HUD, the full instrument cluster, or both, with independent position and size. Album art is optional and depends on the source. On the cluster, the rounded background fits the title, artist and cover. On the HUD, Media remains transparent behind its text. Enable **Show song and artist** in the Media page. If the old standalone Media HUD app is still installed, turn off its display before enabling the merged one. [Credits and licenses](projects/sound-drive/apps/hud_romania/NOTICE)
 
-Turn signals and native ETA schedule updates for the next visible change. Media checks artwork and playback availability while a track or demo is displayed.
+Turn signals and native ETA schedule updates for the next visible change. Media reads playback status from the BMW CarPlay media service and only runs the short artwork retry timer while an album cover is pending.
 
 ## Cluster Logo
 
-Select an emblem from **BMW M**, **M Performance**, **Electric M**, or **Custom**. The catalog includes the standalone M, classic M and Competition models, M40i, M40d, M50 and M60 variants, and the custom M40e. The satin-silver badges are drawn on the full 1920 × 720 cluster via `cluster-render`, with or without navigation or a cluster map. BMW display arbitration can temporarily hide the layer during vehicle warnings. When the full panel is active, iDrive may hide its stock cluster media widget.
+Select an emblem from **BMW M**, **M Performance**, **Electric M**, or **Custom**. The catalog includes the standalone M, classic M and Competition models, M40i, M40d, M50 and M60 variants, and the custom M40e and Mișu. Badge textures render at up to 4× resolution within the panel texture limit. The satin-silver badges are drawn on the full 1920 × 720 cluster via `cluster-render`, with or without navigation or a cluster map. BMW display arbitration can temporarily hide the layer during vehicle warnings. When the full panel is active, iDrive may hide its stock cluster media widget.
 
 Choose **Preview logo** while stationary in READY to position the selected badge. Use the four direction buttons for 10 px steps, the size slider for heights from 14 to 56 px, or **Default position** to move it back to the top center. The preview ends when the vehicle moves, you leave the menu, or after 90 seconds. Enable **Show on cluster** to display the saved badge in READY. The live overlay starts switched off. [Badge references and credits](projects/sound-drive/apps/cluster_logo/NOTICE)
 

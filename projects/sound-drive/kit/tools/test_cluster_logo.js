@@ -48,7 +48,7 @@ try {
 
 const models = [].concat(...spec.screens[0].items.filter(row => row[1].startsWith('CL_MODEL')).map(row => row[3].slice(1)));
 assert.strictEqual(models.length, new Set(models).size);
-for (const model of ['M', 'M40i', 'X3 M', 'M40e', 'M50', 'M60']) assert(models.includes(model));
+for (const model of ['M', 'M40i', 'X3 M', 'M40e', 'Mișu', 'M50', 'M60']) assert(models.includes(model));
 for (const model of models) {
     const art = badge.plan(model);
     const raster = badge.draw(art);
@@ -56,6 +56,11 @@ for (const model of models) {
     assert.strictEqual(raster.d[3], 0, model + ' must have a transparent background');
     assert(raster.d.some((value, index) => index % 4 === 3 && value === 255), model + ' must produce a visible emblem');
 }
+
+const misu = badge.draw(badge.plan('Mișu'));
+assert(misu.d.subarray(Math.floor(misu.h * 0.83) * misu.w * 4).some((value, index) => index % 4 === 3 && value > 0),
+    'the comma below ș remains visible under the cap-height badge');
+assert.strictEqual(badge.plan('M').scale, 4, 'the standalone M has a 4× master texture');
 
 async function main() {
     const app = new EventEmitter();

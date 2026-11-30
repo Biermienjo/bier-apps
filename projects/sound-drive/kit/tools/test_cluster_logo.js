@@ -112,6 +112,10 @@ async function main() {
     assert.deepStrictEqual(render.calls.slice(-3).map(call => call[0]), ['drop', 'image', 'pixels']);
     render.emit('ready');
     assert.strictEqual(render.calls.filter(call => call[0] === 'pixels').length, 2, 'client retains existing texture');
+    const custom = spec.screens[0].items.find(item => item[1] === 'CL_MODEL3')[3];
+    actions.CL_MODEL3({ row: custom.indexOf('MHT Smecheroasa') });
+    assert.strictEqual(values.get('logo'), 'MHT Smecheroasa');
+    assert.deepStrictEqual(render.calls.slice(-3).map(call => call[0]), ['drop', 'image', 'pixels']);
     actions.CL_ON();
     assert.strictEqual(render.calls.slice(-1)[0][0], 'close');
 

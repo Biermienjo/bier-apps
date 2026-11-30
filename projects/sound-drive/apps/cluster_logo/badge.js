@@ -6,6 +6,8 @@ const { Canvas, ramp } = require('./kit/canvas');
 // Additional contours cut the open counters out of digits and letters.
 const GLYPHS = {
     M: [146, '0,82 48,3 52,0 86,0 89,3 88,30 108,4 113,0 142,0 146,4 146,79 143,82 114,82 111,79 111,44 91,79 87,82 59,82 55,79 55,44 33,79 29,82'],
+    H: [120, '0,4 4,0 31,0 34,3 34,28 37,31 83,31 86,28 86,3 89,0 116,0 120,4 120,78 116,82 89,82 86,79 86,55 83,52 37,52 34,55 34,79 31,82 4,82 0,78'],
+    T: [120, '0,4 4,0 116,0 120,4 120,20 116,24 78,24 75,27 75,78 71,82 45,82 41,78 41,27 38,24 4,24 0,20'],
     X: [155, '29,0 70,0 88,19 115,0 155,0 108,38 136,82 95,82 78,55 44,82 0,82 57,38'],
     Z: [115, '7,0 115,0 115,19 47,61 114,61 114,82 0,82 0,62 68,21 7,21'],
     L: [100, '0,0 34,0 34,60 100,60 100,82 0,82'],
@@ -37,14 +39,20 @@ const MAX_TEXTURE_WIDTH = 1920;
 const MAX_TEXTURE_HEIGHT = 720;
 const TITLE = { font: 'bold', literal: true };
 const measure = new Canvas(1, 1);
+const MHT_LABEL = 'MHT Smecheroasa';
+const MHT_SCALE = 3;
+const MHT_INSET = 44;
+const MHT_PLATE_TOP = HEIGHT * MHT_SCALE + 8;
+const MHT_PLATE_HEIGHT = 116;
 
 function plan(label) {
-    const custom = label === 'Mișu';
-    const match = custom ? [null, label, null] : /^((?:(?:i?X[1-7]?|i[3457]|Z[34]) )?X?M[0-9]*[ideL]*)(?: (.+))?$/.exec(label);
+    const misu = label === 'Mișu';
+    const mht = label === MHT_LABEL;
+    const match = mht ? [null, 'MHT', null] : misu ? [null, label, null] : /^((?:(?:i?X[1-7]?|i[3457]|Z[34]) )?X?M[0-9]*[ideL]*)(?: (.+))?$/.exec(label);
     if (!match) throw new Error('Unknown emblem ' + label);
     const [, main, suffix] = match;
     const shapes = [];
-    let x = 3;
+    let x = mht ? 3 + MHT_INSET / MHT_SCALE : 3;
     for (const char of main) {
         if (char === ' ') { x += 14; continue; }
         if (char === 'M') {
@@ -56,11 +64,16 @@ function plan(label) {
         }
         const [width, ...paths] = GLYPHS[char];
         shapes.push({ x, paths, colors: SILVER });
-        x += width + 13;
+        x += width + (mht ? 12 : 13);
+    }
+    if (mht) {
+        const iw = Math.round((x - 9) * MHT_SCALE) + 56 - MHT_INSET;
+        const ih = MHT_PLATE_TOP + MHT_PLATE_HEIGHT + 13;
+        return { width: iw / MHT_SCALE, height: ih / MHT_SCALE, iw, ih, scale: MHT_SCALE, shapes, mht };
     }
     const suffixX = x + 6;
     const width = Math.ceil(suffix ? suffixX + measure.textWidth(suffix.toUpperCase(), 35, TITLE) + 6 : x - 10);
-    const height = custom ? HEIGHT + 17 : HEIGHT;
+    const height = misu ? HEIGHT + 17 : HEIGHT;
     const scale = Math.min(MAX_SCALE, MAX_TEXTURE_WIDTH / width, MAX_TEXTURE_HEIGHT / height);
     return { width, height, iw: Math.min(MAX_TEXTURE_WIDTH, Math.ceil(width * scale)), ih: Math.ceil(height * scale),
         scale, shapes, suffix, suffixX };
@@ -98,9 +111,48 @@ function paintShape(pixels, width, shape, scale) {
     }
 }
 
+function drawMhtPlate(canvas) {
+    // All coordinates here refer to the approved 3× artwork.
+    for (let row = 0; row < MHT_PLATE_HEIGHT; row++) {
+        const y = MHT_PLATE_TOP + row;
+        const t = row / MHT_PLATE_HEIGHT;
+        const offset = (1 - t) * 54;
+        const left = Math.ceil(MHT_INSET + offset);
+        const right = Math.floor(canvas.w - 24 + offset * 0.42);
+        const edge = t < 0.55 ? '#3f3f3f' : '#1e1e1e';
+        canvas.fillRect(left, y, right - left + 1, 1, edge);
+        if (row >= 5 && row < MHT_PLATE_HEIGHT - 5) {
+            const shade = Math.round(25 - 17 * t);
+            canvas.fillRect(left + 5, y, right - left - 9, 1, [shade, shade, shade, 255]);
+        }
+    }
+    for (let row = 0; row < 53; row++) {
+        const x = Math.round(93 + (53 - row) * 0.34);
+        const color = row < 7 ? '#e6e1de' : row <= 25 ? '#ccc7c1' : '#a9a39f';
+        canvas.fillRect(x, MHT_PLATE_TOP + 30 + row, 158, 1, color);
+    }
+
+    const label = 'Smecheroasa', fontSize = 94;
+    const mask = new Canvas(Math.ceil(measure.textWidth(label, fontSize, TITLE)) + 18, 110);
+    mask.text(label, 5, 85, fontSize, '#ffffff', TITLE);
+    const left = 282, width = canvas.w - left - 65, height = 87;
+    for (let row = 0; row < height; row++) {
+        const sourceRow = Math.floor(row * mask.h / height) * mask.w;
+        const x = left + Math.round((height - row) * 0.27);
+        const y = MHT_PLATE_TOP + 10 + row;
+        const tone = 241 - 30 * row / height;
+        for (let col = 0; col < width; col++) {
+            const source = sourceRow + Math.floor(col * mask.w / width);
+            const alpha = mask.d[source * 4 + 3];
+            if (alpha) canvas._blend(x + col, y, [tone, tone - 6, tone - 9, alpha], 1);
+        }
+    }
+}
+
 function draw(art) {
     const canvas = new Canvas(art.iw, art.ih);
     for (const shape of art.shapes) paintShape(canvas.d, canvas.w, shape, art.scale);
+    if (art.mht) drawMhtPlate(canvas);
     if (art.suffix) canvas.text(art.suffix.toUpperCase(), art.suffixX * art.scale, 63 * art.scale, 35 * art.scale, '#c9ccd4', TITLE);
     return canvas;
 }

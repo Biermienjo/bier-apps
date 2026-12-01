@@ -16,6 +16,7 @@ const { installStockBmwFonts, getFontStatus } = require('./bmw_font');
 const blackBoxes = require('./black_boxes');
 const { createShell } = require('./bier_shell');
 const moveData = require('./element_offsets');
+const { DemoReadouts } = require('./demo_readouts');
 const { ClusterRender: BoxClient, DEFAULT_PATH: BOX_SOCKET } = require('./cluster_render_client');
 const { SignalHub } = require('./signals');
 const { EfficiencyTracker } = require('./efficiency');
@@ -176,6 +177,7 @@ function createBackgroundRuntime(bg) {
     const profileEval = new VehicleProfile();
     const renderer = new OverlayRenderer({ log, dataDir });
     // 0.10.0: black boxes between the map and the readouts (black_boxes.js)
+    const demoReadouts = new DemoReadouts();   // 0.13.0: example readouts while standing still
     const boxLayers = new blackBoxes.BlackBoxes({ log, create: () => new BoxClient('id7_cockpit_plus_boxes', BOX_SOCKET) });
     let prevEnabled = settings.get('enabled') !== false;
 
@@ -188,6 +190,7 @@ function createBackgroundRuntime(bg) {
         alertPreviewKey: null,
         alertPreviewSeq: 0,
         alertPreviewUntilMs: 0,
+        demoReadouts,
         onUiTick: null,
         setAlertPreview(key, nowMs) {
             const now = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -203,7 +206,7 @@ function createBackgroundRuntime(bg) {
         },
         computeModel(nowMs) {
             const now = typeof nowMs === 'number' ? nowMs : Date.now();
-            const telemetry = hub.snapshot(now);
+            const telemetry = demoReadouts.apply(hub.snapshot(now), now);
             const units = hub.resolvedUnits();
             const profile = profileEval.evaluate(telemetry, settings.values, units, now);
             const efficiency = effTracker.update({
@@ -229,7 +232,7 @@ function createBackgroundRuntime(bg) {
         tick(nowMs, forceUi) {
             const now = typeof nowMs === 'number' ? nowMs : Date.now();
             const model = state.computeModel(now);
-            renderer.render(model, settings.values, now);
+            renderer.render(model, demoReadouts.settings(settings.values), now);
             boxLayers.update(settings.values, {
                 hud: Boolean(model.telemetry && model.telemetry.hudNav && model.telemetry.hudNav.wocHudShowing),
                 panel: renderer.isMapHostedLive(),
@@ -858,7 +861,8 @@ mgu.run({
         let dataIndex = 0;
         const showData = () => {
             const lines = moveData.status(settings.values.elementOffsets, dataIndex);
-            setTwoRow('DATA_STATUS', lines[0], lines[1]);
+            const example = runtime.demoReadouts.on(Date.now()) ? '  |  Example ON until you drive' : '';
+            setTwoRow('DATA_STATUS', lines[0], lines[1] + example);
         };
         const openData = () => { ui.open('MOVE_DATA'); showData(); };
         ui.onClick('BTN_HUD_DATA', openData);
@@ -872,6 +876,11 @@ mgu.run({
             });
         });
         ui.onClick('DATA_RESET_ALL', () => saveData({}));
+        ui.onClick('DATA_DEMO', () => {
+            runtime.demoReadouts.toggle(runtime.computeModel(Date.now()).telemetry, Date.now());
+            tick(Date.now(), true);
+            showData();
+        });
 
         ui.onClick('TAB_HUD', () => {
             ui.open('HUD');

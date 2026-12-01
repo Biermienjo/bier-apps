@@ -125,7 +125,8 @@ with `fullscreen.js` (from M850i-amn's kit, MIT). Done: Bier View, Bier Heat 0.3
 Cockpit 0.12.1 (`bier_shell.js` / `bier_menu.js`, not tried on the car; the kit's Settings list is the fallback; test:
 `node test/cockpit/screen.test.js`). bierui.js is copied in both kits: keep them the same. To do: Bier Route, then Bier Map (an upstream source package without a drawing
 kit). Bier Cockpit 0.11.0 moves each readout on its own (`element_offsets.js`); test:
-`node test/cockpit/element-offsets.test.js`.
+`node test/cockpit/element-offsets.test.js`. 0.13.0: Move readouts has an Example button (`demo_readouts.js`: car ahead,
+turn, road, arrival time; only standing still, 2 minutes; test `node test/cockpit/demo-readouts.test.js`).
 
 Bier Heat on this car: it loads and touch works (1 Dec), but nothing switched on at 5.5 C. Likely: its command path is
 for BDC_G05 and seats without their own module (this G20 has memory seats, option 459), or no real cold start was

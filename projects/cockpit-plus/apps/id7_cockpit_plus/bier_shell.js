@@ -23,7 +23,7 @@ const LAYOUT_CARDS = [
 /** Pages with a pad of arrows: the button ids each arrow presses, and the buttons beside it. */
 const PADS = {
     MOVE_DATA: { status: 'DATA_STATUS', pad: ['DATA_UP', 'DATA_LEFT', 'DATA_RESET', 'DATA_RIGHT', 'DATA_DOWN'],
-        side: [['DATA_PREVIOUS', 'Previous'], ['DATA_NEXT', 'Next'], ['DATA_RESET_ALL', 'Reset all']] },
+        side: [['DATA_PREVIOUS', 'Previous'], ['DATA_NEXT', 'Next'], ['DATA_DEMO', 'Example'], ['DATA_RESET_ALL', 'Reset all']] },
     BLACK_BOXES: { status: 'BOX_STATUS', pad: ['BOX_UP', 'BOX_LEFT', 'BOX_RESET', 'BOX_RIGHT', 'BOX_DOWN'],
         side: [['BOX_NEXT', 'Next box'], ['BOX_ON', 'On / off'], ['BOX_SCREEN', 'HUD / cluster'], ['BOX_NARROWER', 'Narrower'],
             ['BOX_WIDER', 'Wider'], ['BOX_LOWER', 'Less tall'], ['BOX_TALLER', 'Taller']] },

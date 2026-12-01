@@ -9,6 +9,8 @@ Changes in this fork:
 
 - 0.10.0: up to four black boxes between the Waze map and everything over it (`black_boxes.js`, page "Black boxes",
   from the HUD and Cluster pages).
+- 0.13.0: Move readouts has an Example button (`demo_readouts.js`): the car ahead, a turn, a road name and an arrival
+  time as examples, over the live data, only standing still and for two minutes.
 - 0.12.1: text on the new screen in the car. The vendored kit's `record.js` takes `fonts.baked` (new in `fonts.js`),
   because `bmw_font.js` replaces `fonts.get` with fonts whose glyph list starts empty.
 - 0.12.0: one full screen in the Bier style in place of the iDrive menus (`bier_shell.js` answers main.js's menu

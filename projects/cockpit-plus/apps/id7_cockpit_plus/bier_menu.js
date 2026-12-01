@@ -413,6 +413,10 @@ module.exports = {
         "label": "Reset this readout"
       },
       {
+        "button": "DATA_DEMO",
+        "label": "Example values on or off"
+      },
+      {
         "button": "DATA_RESET_ALL",
         "label": "Reset all readouts"
       }

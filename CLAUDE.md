@@ -148,4 +148,10 @@ Patching files on the car is for trying things out; the lasting fix goes in this
   the layout parked. Switch "Keep screen frames this drive" on (it goes off when the car is no longer ready), have a
   route, aim for alerts, speed-limit signs and multi-lane exits. Check the kept count rises. Fetch as in "Frame
   collector" above, put the tar in Downloads (not in the repo) and say so.
+- [ ] **Emergency-braking recording** (wanted by Nathan). First on the car: does BMW's own Drive Recorder (option 6DR)
+  already save on hard braking with automatic recording on? BMW names accidents; braking only in unofficial sources.
+  If not: signals seen in open apps are `longitudinalAccelerationCentreOfGravity` and `statusBrakingDriver`; no open
+  code found that makes an app save a clip. Next, read-only on the car:
+  `grep -o -i "[A-Za-z0-9_.]*\(recorder\|record\|accident\|crash\)[A-Za-z0-9_.]*" /etc/oap/someip/someip-interfaces.json | sort | uniq -c | head -n 60`
+  (do not use IterioDev's Drive Recorder code).
 

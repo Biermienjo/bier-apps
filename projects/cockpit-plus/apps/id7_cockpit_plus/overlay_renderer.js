@@ -772,7 +772,7 @@ class OverlayRenderer {
     }
 
     isMapHostedLive() {
-        return (this.hostModeActive === 'fullview_dials' || this.hostModeActive === 'small_top' || this.hostModeActive === 'center_masked' || this.hostModeActive === 'standby_center') &&
+        return (this.hostModeActive === 'fullview_dials' || this.hostModeActive === 'center_masked' || this.hostModeActive === 'standby_center') &&
             (this.hostingState === 'live' || this.mapHostedInto === 'panel');
     }
 
@@ -805,17 +805,10 @@ class OverlayRenderer {
         };
     }
 
-    /** 0.14.0: the small map (the 1088 x 480 of the OEM centre map, at its place, 416,120) hosted by Cockpit, so it is drawn
-     *  over everything BMW draws there, not under it, and costs the KOMBI link 2.1 times fewer bytes than FullView. */
-    _smallHostRect() {
-        const ms = this._parseMapTargetSize();
-        return { target: 'map', x: 416, y: 120, w: 1088, h: 480, src_x: 0, src_y: 0, src_w: ms.w, src_h: ms.h, shown: 1 };
-    }
-
     _syncMapHost(mode, featherMode, standbyCenter, panelAllowed, customFeatherPx) {
         const cleanMode = (mode === 'native' || mode === 'off')
             ? 'native'
-            : (mode === 'small_top' ? 'small_top' : ((mode === 'center_panel' || mode === 'center') ? 'center_panel' : 'fullview_dials'));
+            : ((mode === 'center_panel' || mode === 'center') ? 'center_panel' : 'fullview_dials');
         this.userMapMode = cleanMode;
         const canShaderHost = Boolean(panelAllowed) && (!this.ready || this.crHostMask);
         let effectiveMode = 'native';
@@ -823,8 +816,6 @@ class OverlayRenderer {
         if (canShaderHost && cleanMode === 'fullview_dials') {
             effectiveMode = 'fullview_dials';
             maskModeNum = this.crHostMask ? 1 : 0;
-        } else if (Boolean(panelAllowed) && cleanMode === 'small_top') {
-            effectiveMode = 'small_top';        // a plain rectangle: no mask (the dials' cut-outs are the full size's)
         }
         this.hostModeActive = effectiveMode;
 
@@ -842,8 +833,9 @@ class OverlayRenderer {
 
         if (wantsHost) {
             if (typeof this.cr.host === 'function') {
-                const base = effectiveMode === 'small_top' ? this._smallHostRect() : this._fullviewHostRect();
-                const hostOpts = maskModeNum > 0 ? Object.assign(base, { mask_mode: maskModeNum, mask_feather: featherPx }) : base;
+                const hostOpts = maskModeNum > 0
+                    ? Object.assign(this._fullviewHostRect(), { mask_mode: maskModeNum, mask_feather: featherPx })
+                    : this._fullviewHostRect();
                 this.cr.host('panel', hostOpts);
             }
         } else if (typeof this.cr.unhost === 'function') {
@@ -1095,7 +1087,7 @@ class OverlayRenderer {
         this._readClusterRenderStatus(now);
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
-            : (s.mapHostMode === 'small_top' ? 'small_top' : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials'));
+            : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
         const isPureNativeMode = rawMapMode === 'native';
         const isCenterPanelMode = rawMapMode === 'center_panel';
         const isNativeMapMode = isPureNativeMode || isCenterPanelMode;
@@ -1170,7 +1162,7 @@ class OverlayRenderer {
         const hvSocGaugeEnabled = !safeMinimal && s.hvSocGauge !== false;
         const cabinTempEnabled = !safeMinimal && s.cabinTempDisplay !== false;
         const speedMode = s.clusterSpeedOverlay;
-        const autoSpeedEligible = this.hostModeActive === 'fullview_dials' || this.hostModeActive === 'small_top';
+        const autoSpeedEligible = this.hostModeActive === 'fullview_dials';
         const speedSettingOn = isPureNativeMode ? false
             : ((speedMode === false || speedMode === 'off') ? false
                 : ((speedMode === true || speedMode === 'on') ? true : autoSpeedEligible));

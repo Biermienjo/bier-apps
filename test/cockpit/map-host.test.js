@@ -1,5 +1,5 @@
 'use strict';
-// Where Cockpit asks cluster-render to put the map: FullView as before, and the small map on top of BMW (0.14.0).
+// Where Cockpit asks cluster-render to put the map: FullView, and BMW's own map when the panel is not allowed or in Center Small Map.
 // From the repo root: node test/cockpit/map-host.test.js
 const assert = require('assert');
 const fs = require('fs');
@@ -36,20 +36,7 @@ assert.ok(calls[0][0] === 'host' && calls[0][1] === 'panel' && o.w === 1632 && o
 console.log('ok   FullView: as before (1632 x 668, masked)');
 
 ({ r, calls } = renderer());
-r._syncMapHost('small_top', 'standard', false, true, 52);
-assert.strictEqual(r.hostModeActive, 'small_top');
-o = calls[0][2];
-assert.strictEqual(calls[0][1], 'panel');
-assert.deepStrictEqual([o.target, o.x, o.y, o.w, o.h, o.src_x, o.src_y, o.src_w, o.src_h], ['map', 416, 120, 1088, 480, 0, 0, 1088, 480], JSON.stringify(o));
-assert.ok(o.mask_mode === undefined && o.mask_feather === undefined, 'a plain rectangle');
-assert.strictEqual(o.src_h % 8, 0, 'a height packed updates can use');
-assert.ok(1088 * 480 < 1632 * 660 / 2, 'fewer than half the bytes of FullView');
-r.hostingState = 'live';
-assert.strictEqual(r.isMapHostedLive(), true, 'it counts as the map on the cluster (black boxes, speed)');
-console.log('ok   small map on top: 1088 x 480 at 416,120 over BMW, no mask');
-
-({ r, calls } = renderer());
-r._syncMapHost('small_top', 'standard', false, false, 52);        // the panel not allowed: BMW's own map
+r._syncMapHost('fullview_dials', 'standard', false, false, 52);   // the panel not allowed: BMW's own map
 assert.strictEqual(r.hostModeActive, 'native');
 assert.ok(calls.some((c) => c[0] === 'unhost'), 'nothing hosted');
 r._syncMapHost('center_panel', 'standard', false, true, 52);

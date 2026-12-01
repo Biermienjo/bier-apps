@@ -64,3 +64,14 @@ if (process.argv[2]) {   // node ... limit-card.test.js <folder>: pictures of bo
     assert.ok(up.h > up.w, 'upright');
     console.log('ok   the cluster card stands upright: your speed above the limit');
 }
+
+// 0.7.4: the upright card is solid behind the speed: what is under it (BMW's own digits) does not show through
+{
+    const L = require('../../projects/sound-drive/apps/waze_eta_ro/limit_card');
+    const px = L.drawLimit({ w: L.CARD_V.w, h: L.CARD_V.h, vertical: true }, L.limitValue(50, 43));
+    const at = (x, y) => px[((y * L.CARD_V.w * L.SCALE) + x) * 4 + 3];
+    assert.strictEqual(at(L.CARD_V.w * L.SCALE / 2, 6 * L.SCALE), 255, 'the card\'s upper edge: opaque');
+    assert.strictEqual(at(24 * L.SCALE, 60 * L.SCALE), 255, 'beside the digits: opaque');
+    assert.strictEqual(at(L.CARD_V.w * L.SCALE / 2, 144 * L.SCALE), 255, 'under the sign: opaque');
+    console.log('ok   the cluster card is opaque');
+}

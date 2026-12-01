@@ -11,7 +11,7 @@ const CARD = { w: 150, h: 56, radius: 14, sign: 54 };
 // 0.7.3: the cluster's card stands upright: your speed on top, Waze's limit under it
 const CARD_V = { w: 100, h: 150, radius: 16 };
 const SCALE = 2;                       // 300 x 112 pixels: this card changes often, and pixel memory is every app's
-const GRAPHITE = [28, 28, 30, 235], EMPTY = [96, 99, 106, 255], RED = [226, 0, 26, 255], WHITE = [255, 255, 255, 255];
+const GRAPHITE = [28, 28, 30, 235], SOLID = [28, 28, 30, 255], EMPTY = [96, 99, 106, 255], RED = [226, 0, 26, 255], WHITE = [255, 255, 255, 255];
 
 /** The Vehicle2 statusCarSpeed2 field in km/h, or null. */
 function speedKmh(data) {
@@ -31,7 +31,7 @@ function limitValue(limit, speed) {
 /** The upright card: the speed above the sign, centred. */
 function drawUpright(cv, part, value) {
     const { w, h } = part, cx = w / 2, style = { align: 'center', font: 'bold', literal: true };
-    cv.roundRect(1, 1, w - 2, h - 2, CARD_V.radius, GRAPHITE);
+    cv.roundRect(1, 1, w - 2, h - 2, CARD_V.radius, SOLID);     // 0.7.4: not see-through: BMW's own speed digits showed behind it
     const color = value.over ? RED : WHITE, speed = value.speed === null ? '--' : String(value.speed);
     cv.text(speed, cx, 54, speed.length > 2 ? 38 : 44, color, style);
     cv.text(value.demo ? 'demo km/u' : 'km/u', cx, 72, 12, value.over ? RED : [160, 163, 170, 255], style);

@@ -13,9 +13,9 @@ with the fixes this car needs.
 
 | App | Version | Was | From | What is different here |
 | --- | --- | --- | --- | --- |
-| **Bier Cockpit** | 0.14.0 | Cockpit+ | [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0) | English menus; FullView map part 1632 x 660 so waze-on-cluster can send packed updates |
+| **Bier Cockpit** | 0.14.1 | Cockpit+ | [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0) | English menus; FullView map part 1632 x 660 so waze-on-cluster can send packed updates |
 | **Bier Map** | 0.8.0 | Maps on cluster | [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps) (GPL-3.0-or-later) | 0.8.0: its controls on one screen in the Bier style (the map code unchanged); two taps to patch or restart |
-| **Bier Route** | 0.7.3 | Waze ETA iOS | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | Cluster overlays anywhere on the 1920 x 720 panel, sizes up to 200 % |
+| **Bier Route** | 0.7.4 | Waze ETA iOS | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | Cluster overlays anywhere on the 1920 x 720 panel, sizes up to 200 % |
 | **Bier Route Reader** (tool) | 0.5.3 | Waze CarPlay Reader | metil31 | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it |
 | **Bier Cockpit FullView** (tool) | 1.0.1 | Cockpit+ FullView Companion | Hyperionism | Name only |
 | **Bier Heat** | 0.4.0 | Seat Comfort | metil31 (MIT) | Front-seat heating at a cold start; the driver and the front passenger each have their own outside temperature and level |

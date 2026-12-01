@@ -145,12 +145,11 @@ always keep some speed in view. Test: `node test/cockpit/black-boxes.test.js`.
 
 ## Map on the cluster: the options (1 Dec 2026)
 
-Bier Cockpit 0.14.0 adds the map mode "Small map on top of BMW (1088 x 480, smoother)" (`mapHostMode` `small_top`,
-`_smallHostRect` in `overlay_renderer.js`, not tried on the car): Cockpit hosts the map on the panel at 416,120 as a plain
-rectangle (no mask), so it is drawn over BMW's own centre content, including its speed, and sends 2.1 times fewer bytes
-than FullView over the KOMBI link (the frame rate limit, see the Cockpit FPS item). Its edges are hard (FullView's
-cut-outs and feather are the full size's). Bier Route 0.7.3: the cluster's speed and limit card stands upright (your
-speed above the sign); the HUD's stays horizontal. Test: `node test/cockpit/map-host.test.js`.
+Tried and dropped (1 Dec 2026): a hosted "small map on top of BMW" (1088 x 480 at 416,120, no mask): Nathan's photo
+showed a hard rectangle over BMW's dials and bottom row, much uglier than Center Small Map, which is the layout he
+likes (BMW's own map window with its chrome, Cockpit's widgets beside it). The speed card on the cluster (Bier Route
+0.7.3 upright, 0.7.4 opaque) had BMW's big "0" showing through it because it was not solid. Use Center Small Map, the
+opaque card, and Box 4 (0.13.1) over BMW's small digital speed if it still bothers. Test: `node test/cockpit/map-host.test.js`.
 
 ## Bier style screens
 

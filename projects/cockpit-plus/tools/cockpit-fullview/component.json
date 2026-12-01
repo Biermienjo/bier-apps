@@ -10,6 +10,7 @@
   "files": [
     {
       "path": "cockpit_fullview.js",
+      "from": "files/cockpit_fullview.js",
       "mode": "0755",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }

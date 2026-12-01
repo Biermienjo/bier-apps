@@ -79,7 +79,7 @@
       "build": {
         "python": "projects/cockpit-plus/vendor/cauliflowermossgrape-idrive7-apps/kit/tools/build.py",
         "args": ["--app-root", "projects/cockpit-plus", "--language", "en", "--omit-sdk", "id7_cockpit_plus"],
-        "output": "projects/cockpit-plus/dist/id7_cockpit_plus",
+        "output": "projects/cockpit-plus/dist/{id}@{version}.tgz",
         "shared": [
           "projects/cockpit-plus/vendor/cauliflowermossgrape-idrive7-apps",
           "projects/cockpit-plus/LICENSE"

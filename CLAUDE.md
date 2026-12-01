@@ -61,6 +61,15 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
 - Side View: `node test/side-view/side-view.test.js`. After a change in `tools/amn-sideview-cam/vendor/`, rebuild the
   binary in Docker (`colima start`; the command is in that tool's README) and raise its `component.json` version.
 
+## What the Store needs (learned on the car, 1 Dec 2026)
+
+- A build script's `output` in `mgu-repo.json` must name the `.tgz` it leaves, never the staged folder.
+- A tool's `component.json` `files[]` and `units[]` are read from its own folder: give `from` when a file sits deeper.
+- An installed tool whose source was removed is taken over only by a listing with the same title: after a rename the
+  old tool has to be removed on the car first.
+- Shortcut buttons 1-8: highlight the app in BMW's app list without opening it, then hold the button.
+- `oap_12237` is Bier Route on this car (not Cockpit+, as said below).
+
 ## The car's CarPlay layouts (1280 x 480 reference coordinates in `ocr.js`)
 
 - Split screen (CarPlay dashboard): ETA row `01:19 ETA 7 min 5 km` at x 300-594, y 423-442; turn card top right with

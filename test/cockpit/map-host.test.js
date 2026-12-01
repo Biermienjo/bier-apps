@@ -43,15 +43,15 @@ r._syncMapHost('center_panel', 'standard', false, true, 52);
 assert.strictEqual(r.hostModeActive, 'native', 'Center Small Map stays BMW\'s own map under its dials');
 console.log('ok   without the panel, or in Center Small Map: BMW\'s own map');
 
-// 0.14.2: the wide band: FullView's width and mask, the OEM window's height, the map not squashed
+// 0.14.3: BMW's own map window's contour (mask mode 3, no pocket for BMW's speed), the host as FullView's
 ({ r, calls } = renderer());
-r.mapBand = true;
+r.mapMaskOverride = 3;
 r._syncMapHost('fullview_dials', 'standard', false, true, 52);
 o = calls[0][2];
-assert.ok(o.x === 144 && o.w === 1632 && o.mask_mode === 1, JSON.stringify(o));
-assert.ok(o.h < 668 * 0.75 && o.h > 400 && o.y + o.h < 720 && o.y > 100, 'about the OEM window\'s height: ' + o.h);
-assert.ok(Math.abs(o.y + o.h / 2 - 360) <= 2, 'centred on the OEM window');
-assert.ok(Math.abs(o.w / o.src_w - o.h / o.src_h) < 0.01, 'the same scale across and down: not squashed');
-assert.strictEqual(o.src_h % 8, 0, 'a height packed updates can use');
-assert.ok(o.src_y + o.src_h <= 480 && o.src_y >= 0);
-console.log('ok   the wide band: FullView\'s sides, the OEM height, not squashed, ' + Math.round(o.w * o.h / (1632 * 660) * 100) + ' % of FullView\'s pixels');
+assert.ok(o.x === 144 && o.w === 1632 && o.h === 668, 'the same host as FullView: ' + JSON.stringify(o));
+assert.strictEqual(o.mask_mode, 3, 'the contour of BMW\'s map window, without the pocket for its speed');
+({ r, calls } = renderer());
+r.crHostMask = false; r.mapMaskOverride = 3;
+r._syncMapHost('fullview_dials', 'standard', false, true, 52);
+assert.ok(!calls.some((c) => c[0] === 'host'), 'a renderer without masks: no host at all, BMW\'s own map');
+console.log('ok   map in BMW\'s window shape: FullView\'s host with mask mode 3');

@@ -151,9 +151,12 @@ likes (BMW's own map window with its chrome, Cockpit's widgets beside it). The s
 0.7.3 upright, 0.7.4 opaque) had BMW's big "0" showing through it because it was not solid. Use Center Small Map, the
 opaque card, and Box 4 (0.13.1) over BMW's small digital speed if it still bothers. Nathan then asked for a map ABOVE the
 speed in the OEM map's style, wider (his green lines: out to the dials' inner curves): Bier Cockpit 0.14.2 adds
-`mapHostMode` `wide_band` (not tried): FullView's rect and mask, but only the OEM window's height (y 126-594, the map's
-middle band at the same scale, 71 % of FullView's pixels, so about 1.4 times the updates). Unknown: whether the mask is in
-panel pixels (then it looks like FullView cut to that height) or in the rect's own (then it is squeezed). Test: `node test/cockpit/map-host.test.js`.
+`wide_band` (a band at FullView's width): wrong, Nathan's photo showed it far wider than he wanted and over the gear "D".
+He drew the shape of BMW's own map window (a hexagon with slanted sides following the dials, about panel x 390-1480,
+y 110-620). 0.14.3 replaces it by `mapHostMode` `oem_top` (not tried): FullView's host with cluster-render's `mask_mode`
+3 (the symmetric contour without the pocket for BMW's speed; upstream's Center modes 2 and 3 were never switched on in
+this fork). Same bytes as FullView, so no smoother; if the contour is wrong or absent, Center Small Map stays the smooth,
+BMW-looking option. Test: `node test/cockpit/map-host.test.js`.
 
 ## Bier style screens
 

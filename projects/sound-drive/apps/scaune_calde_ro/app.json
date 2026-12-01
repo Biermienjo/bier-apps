@@ -2,7 +2,7 @@
   "id": "scaune_calde_ro",
   "title": "Bier Heat",
   "description": "Automatic front-seat heating on startup below an outside temperature, with its own temperature and level for the driver and the front passenger.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",
@@ -18,29 +18,16 @@
   "screens": [
     {
       "name": "MAIN",
-      "kind": "menu",
+      "kind": "canvas",
       "title": "Bier Heat",
-      "settings": true,
-      "items": [
-        ["dropdown", "APP_LANGUAGE", "Language", ["English", "Romana"]],
-        ["header", "SC_SETTINGS", "Heating on startup"],
-        ["checkbox", "SC_AUTO", "Start automatically"],
-        ["header", "SC_DRIVER_HEAD", "Driver"],
-        ["checkbox", "SC_DRIVER", "Driver seat"],
-        ["slider", "SC_THRESHOLD", "Driver: outside threshold", 20],
-        ["dropdown", "SC_LEVEL", "Driver: level", ["Level 1", "Level 2", "Level 3"]],
-        ["header", "SC_PASS_HEAD", "Front passenger"],
-        ["checkbox", "SC_PASSENGER", "Front passenger seat"],
-        ["slider", "SC_PASS_THRESHOLD", "Passenger: outside threshold", 20],
-        ["dropdown", "SC_PASS_LEVEL", "Passenger: level", ["Level 1", "Level 2", "Level 3"]],
-        ["header", "SC_OTHER", "Additional equipment"],
-        ["text", "SC_REAR", "Rear-seat heating · unsupported"],
-        ["text", "SC_VENT", "Seat ventilation · unsupported"],
-        ["header", "SC_INFO", "Status"],
-        ["text", "SC_TEMP", "Outside temperature"],
-        ["text", "SC_RESULT", "Result"],
-        ["text", "SC_LIVE_DRIVER", "Driver"],
-        ["text", "SC_LIVE_PASSENGER", "Passenger"]
+      "fullscreen": true,
+      "buttons": [
+        ["BTN_AUTO", "Auto on/off"],
+        ["BTN_DRIVER", "Driver on/off"],
+        ["BTN_PASSENGER", "Passenger on/off"],
+        ["BTN_COLDER", "Driver -1 C"],
+        ["BTN_WARMER", "Driver +1 C"],
+        ["BTN_LEVEL", "Driver level"]
       ]
     }
   ],
@@ -60,28 +47,5 @@
     {"key": "level", "label": "Level", "type": "number", "default": 2, "hidden": true},
     {"key": "passengerThreshold", "label": "Passenger: outside threshold", "type": "number", "default": null, "hidden": true},
     {"key": "passengerLevel", "label": "Passenger: level", "type": "number", "default": 0, "hidden": true}
-  ],
-  "config": {
-    "menuRomanian": {
-      "SC_VENT": ["Ventilatie scaune · indisponibila"],
-      "SC_REAR": ["Incalzire bancheta · indisponibila"],
-      "SC_OTHER": ["Dotari suplimentare"],
-      "SC_SETTINGS": ["Incalzire la pornire"],
-      "SC_AUTO": ["Porneste automat"],
-      "SC_THRESHOLD": ["Sofer: prag exterior"],
-      "SC_DRIVER_HEAD": ["Sofer"],
-      "SC_PASS_HEAD": ["Pasager"],
-      "SC_PASS_THRESHOLD": ["Pasager: prag exterior"],
-      "SC_PASS_LEVEL": ["Pasager: treapta", ["Treapta 1", "Treapta 2", "Treapta 3"]],
-      "SC_DRIVER": ["Scaun sofer"],
-      "SC_PASSENGER": ["Scaun pasager"],
-      "SC_LEVEL": ["Sofer: treapta", ["Treapta 1", "Treapta 2", "Treapta 3"]],
-      "SC_INFO": ["Stare"],
-      "SC_TEMP": ["Temperatura exterioara"],
-      "SC_RESULT": ["Rezultat"],
-      "SC_LIVE_DRIVER": ["Sofer"],
-      "SC_LIVE_PASSENGER": ["Pasager"],
-      "APP_LANGUAGE": ["Limba", ["English", "Romana"]]
-    }
-  }
+  ]
 }

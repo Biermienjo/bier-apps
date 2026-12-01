@@ -7,7 +7,8 @@ const { conditionOf } = require('./kit/car');
 const { Diag, replyTo } = require('./kit/diag');
 const { createBdc, CONFIRM_GAP_MS } = require('./bdc');
 const { createService, seatPlan, MESSAGES } = require('./service');
-const { menuLanguage } = require('./kit/menu-language');
+const UI = require('./kit/bierui');
+const G = require('./kit/gauges');
 
 function background(ctx) {
     const { app, settings, signals, log, dataDir } = ctx;
@@ -63,73 +64,104 @@ function background(ctx) {
     return service;
 }
 
+// 0.3.0: the screen in the Bier style (kit/bierui.js, as Bier View)
+const W = 1600, H = 520;
+const TEMP_MIN = -5, TEMP_MAX = 15;
+const SEATS = [['driver', 'Driver'], ['passenger', 'Passenger']];
+const DOT = { on: UI.C.green, wait: UI.C.amber, off: UI.C.grey };
+const BAR = ['BTN_AUTO', 'BTN_DRIVER', 'BTN_PASSENGER', 'BTN_COLDER', 'BTN_WARMER', 'BTN_LEVEL'];
+
+/** The screen's actions on the settings (also what the bar buttons do where the screen takes no touch). */
+function actions(settings) {
+    const set = (key, value) => { if (settings.get(key) !== value) settings.set(key, value); };
+    const clampT = (v) => Math.max(TEMP_MIN, Math.min(TEMP_MAX, v));
+    return {
+        auto: () => set('auto', settings.get('auto') !== true),
+        seat: (side) => set(side, settings.get(side) !== true),
+        threshold: (side, step) => set(side === 'passenger' ? 'passengerThreshold' : 'threshold',
+            clampT(seatPlan(settings, side).threshold + step)),
+        level: (side, level) => set(side === 'passenger' ? 'passengerLevel' : 'level', level),
+        follow: () => { set('passengerThreshold', null); set('passengerLevel', 0); },
+        follows: () => (settings.get('passengerThreshold') === null || settings.get('passengerThreshold') === undefined) &&
+            !settings.get('passengerLevel'),
+    };
+}
+
+function seatIcon(cv, cx, cy, color) {
+    cv.line(cx - 10, cy - 15, cx - 5, cy + 4, 4, color);
+    cv.line(cx - 5, cy + 4, cx + 12, cy + 4, 4, color);
+    cv.line(cx - 5, cy + 4, cx - 8, cy + 16, 4, color);
+}
+function listIcon(cv, cx, cy, color) {
+    [-9, 0, 9].forEach((o) => { cv.circle(cx - 11, cy + o, 2.6, color); cv.line(cx - 5, cy + o, cx + 14, cy + o, 3, color); });
+}
+
+function drawSeat(cv, x, y, w, h, side, name, settings, act, line) {
+    const on = settings.get(side) === true, plan = seatPlan(settings, side);
+    UI.card(cv, x, y, w, h);
+    UI.text(cv, name, x + 28, y + 44, 28, UI.C.text, { bold: true });
+    UI.toggle(cv, 'seat_' + side, x + w - 148, y + 14, on ? 'On' : 'Off', on, () => act.seat(side));
+    UI.text(cv, 'Heat when it is colder than', x + 28, y + 98, 18, UI.C.dim);
+    UI.stepper(cv, 'temp_' + side, x + 28, y + 112, w - 56, plan.threshold + ' \u00b0C',
+        () => act.threshold(side, -1), () => act.threshold(side, 1));
+    UI.text(cv, 'Level', x + 28, y + 204, 18, UI.C.dim);
+    UI.choice(cv, 'level_' + side, x + 28, y + 218, w - 56, [[1, '1'], [2, '2'], [3, '3']], plan.level, (l) => act.level(side, l));
+    if (side === 'passenger') {
+        if (act.follows()) UI.text(cv, 'Same as the driver', x + w - 28, y + 204, 18, UI.C.accent, { align: 'right' });
+        else UI.button(cv, 'follow', x + w - 268, y + 178, 240, 34, 'Same as the driver', act.follow);
+    }
+    UI.text(cv, UI.fit(cv, line || '-', 17, w - 56, UI.M), x + 28, y + h - 16, 17, on ? UI.C.text : UI.C.faint);
+}
+
 function start(ctx) {
-    const { app, ui, settings, background } = ctx;
-    const language = menuLanguage(ctx), { t } = language;
-    const status = value => MESSAGES[value] ? t(...MESSAGES[value]) : value;
-    const switches = { SC_AUTO: 'auto', SC_DRIVER: 'driver', SC_PASSENGER: 'passenger' };
-    // 0.2.0: a threshold slider and a level for each seat
-    const sliders = [
-        { id: 'SC_THRESHOLD', key: 'threshold', side: 'driver' },
-        { id: 'SC_PASS_THRESHOLD', key: 'passengerThreshold', side: 'passenger' },
-    ].map((s) => Object.assign(s, { comp: ui.comp(s.id) }));
-    const levels = [{ id: 'SC_LEVEL', key: 'level', side: 'driver' }, { id: 'SC_PASS_LEVEL', key: 'passengerLevel', side: 'passenger' }];
-    const shown = {};
-    function show(key, value, update) {
-        if (shown[key] === value) return;
-        shown[key] = value;
-        update(value);
-    }
-    function set(key, value) { if (settings.get(key) !== value) settings.set(key, value); }
-    for (const id of Object.keys(switches)) {
-        const key = switches[id];
-        ui.onClick(id, () => set(key, settings.get(key) !== true));
-    }
-    levels.forEach((l) => ui.onClick(l.id, (event) => {
-        if (Number.isInteger(event.row) && event.row >= 0 && event.row <= 2) set(l.key, event.row + 1);
-    }));
-    sliders.forEach((s) => {
-        if (s.comp && s.comp.on) s.comp.on('changed', (step) => {
-            if (!Number.isInteger(step) || step < 0 || step > 20) return;
-            shown['step_' + s.id] = step;
-            set(s.key, step - 5);
-        });
-    });
-    function render() {
-        if (!ui.isVisible('MAIN')) return;
-        if (language.render()) Object.keys(shown).forEach(key => delete shown[key]);
-        for (const id of Object.keys(switches)) {
-            show(id, settings.get(switches[id]) === true, (v) => ui.checked(id, v));
-        }
-        levels.forEach((l) => show(l.id, seatPlan(settings, l.side).level - 1, (v) => ui.selected(l.id, v)));
-        sliders.forEach((s) => {
-            const threshold = seatPlan(settings, s.side).threshold;
-            show('text_' + s.id, threshold, (v) => ui.cells(s.id, 0, { TextDescription: t('Below ', 'Sub ') + v + ' °C' }));
-            show('step_' + s.id, threshold + 5, (v) => {
-                if (s.comp && s.comp.setStepValue) s.comp.setStepValue(v);
-                else ui.cells(s.id, 0, { Value: v });
+    const { app, ui, settings, log, background } = ctx;
+    const english = (value) => (MESSAGES[value] ? MESSAGES[value][0] : value);
+    const act = actions(settings);
+    let page = 'seats';
+    const snapshot = () => (background ? background.snapshot() : { outdoor: null, result: 'Service unavailable' });
+
+    function draw(cv) {
+        const area = UI.area(cv), state = snapshot(), full = H + (cv.extra || 0);
+        cv.fillRect(0, 0, W, full, UI.C.bg);
+        const x0 = UI.rail(cv, area, [['seats', 'Seats', seatIcon], ['status', 'Status', listIcon]], page, (p) => { page = p; });
+        UI.toggle(cv, 'tg_auto', x0, area.y, 'Heat at a cold start', settings.get('auto') === true, act.auto);
+        const top = area.y + 70, bottom = area.bottom - 58, w = (area.right - x0 - 20) / 2;
+        if (page === 'seats') {
+            SEATS.forEach((s, i) => drawSeat(cv, x0 + i * (w + 20), top, w, Math.min(360, bottom - top), s[0], s[1], settings, act,
+                state[s[0]] ? english(state[s[0]]) : ''));
+        } else {
+            UI.card(cv, x0, top, area.right - x0, bottom - top);
+            [['Outside', state.outdoor === null ? 'not read yet' : state.outdoor + ' \u00b0C'], ['This start', english(state.result)],
+                ['Driver', state.driver ? english(state.driver) : '-'], ['Passenger', state.passenger ? english(state.passenger) : '-'],
+                ['Not possible', 'Rear seats and ventilation']].forEach((row, i) => {
+                UI.text(cv, row[0], x0 + 32, top + 58 + i * 58, 20, UI.C.dim, { bold: true });
+                UI.text(cv, UI.fit(cv, row[1], 24, area.right - x0 - 300, UI.M), x0 + 260, top + 58 + i * 58, 24);
             });
-        });
-        const state = background ? background.snapshot() : { outdoor: null, result: t('Service unavailable', 'Serviciu indisponibil') };
-        const lines = {
-            SC_TEMP: t('Outside · ', 'Exterior · ') + (state.outdoor === null ? t('unavailable', 'indisponibil') : state.outdoor + ' °C'),
-            SC_RESULT: status(state.result),
-            SC_LIVE_DRIVER: t('Driver · ', 'Sofer · ') + (status(state.driver) || '—'),
-            SC_LIVE_PASSENGER: t('Passenger · ', 'Pasager · ') + (status(state.passenger) || '—'),
-        };
-        for (const id of Object.keys(lines)) show(id, lines[id], (v) => ui.text(id, v));
+        }
+        UI.chips(cv, x0, area.bottom - 46, area.right, [
+            ['Outside', state.outdoor === null ? DOT.wait : DOT.on, state.outdoor === null ? '-' : state.outdoor + ' \u00b0C'],
+            ['Automatic', settings.get('auto') === true ? DOT.on : DOT.off, settings.get('auto') === true ? 'On' : 'Off'],
+            ['Status', DOT.wait, english(state.result)],
+        ]);
     }
-    settings.onChange(render);
-    let timer;
-    function visible(open) {
-        clearInterval(timer);
-        if (!open) return;
-        render();
-        timer = setInterval(render, 1000);
-    }
-    ui.onVisible((name, open) => { if (name === 'MAIN') visible(open); });
-    app.on('shutdown', () => visible(false));
-    visible(ui.isVisible('MAIN'));
+
+    // the bar buttons: the same actions where the kit cannot run the screen by touch (hidden where it does)
+    BAR.forEach((id) => { try { ctx.hideButton(id); } catch (e) { /* older kit */ } });
+    ui.onClick('BTN_AUTO', act.auto);
+    ui.onClick('BTN_DRIVER', () => act.seat('driver'));
+    ui.onClick('BTN_PASSENGER', () => act.seat('passenger'));
+    ui.onClick('BTN_COLDER', () => act.threshold('driver', -1));
+    ui.onClick('BTN_WARMER', () => act.threshold('driver', 1));
+    ui.onClick('BTN_LEVEL', () => act.level('driver', seatPlan(settings, 'driver').level % 3 + 1));
+
+    ctx.loop('MAIN', 4, async () => {
+        try {
+            const cv = ctx.canvas(W, H);
+            if (cv.chrome) G.frame(cv, ctx.theme(), ['Bier Heat'], 0, []);
+            draw(cv);
+            await ui.image('MAIN_GFX', cv);
+        } catch (e) { log.error('draw: ' + (e && e.stack || e)); }
+    });
 }
 
 mgu.run({ background, start });

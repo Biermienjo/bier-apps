@@ -9,7 +9,7 @@ Changes in this fork:
 
 - 0.10.0: up to four black boxes between the Waze map and everything over it (`black_boxes.js`, page "Black boxes",
   from the HUD and Cluster pages).
-- 0.10.0: every readout but the speed and the right-wing widget moves on its own (`element_offsets.js`, page "Move
+- 0.11.0: every readout but the speed and the right-wing widget moves on its own (`element_offsets.js`, page "Move
   readouts"), applied where layers are made.
 - 0.9.22: the iDrive menus are built in English (`--language en` in `mgu-repo.json`; upstream builds them in
   Simplified Chinese).

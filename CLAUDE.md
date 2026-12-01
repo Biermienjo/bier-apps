@@ -153,10 +153,12 @@ opaque card, and Box 4 (0.13.1) over BMW's small digital speed if it still bothe
 speed in the OEM map's style, wider (his green lines: out to the dials' inner curves): Bier Cockpit 0.14.2 adds
 `wide_band` (a band at FullView's width): wrong, Nathan's photo showed it far wider than he wanted and over the gear "D".
 His green line follows the INSIDE of the dials (panel x ~390-1480, y ~110-620), which is what FullView shows (the map
-between the dials, over BMW's speed and the dial's line). `oem_top` (mask_mode 3, 0.14.3) gave an oval: dropped. 0.14.4 adds
-`mapHostMode` `fullview_lite` (not tried): FullView's mask and scale, host cut to the part that shows (x 388-1504, y 104-616,
-src part of the map picture at the same scale), about half FullView's pixels, so about twice the updates. It assumes the
-mask is in panel pixels; if the picture is squeezed or shifted the mask is relative to the rect: use FullView. Test: `node test/cockpit/map-host.test.js`.
+between the dials, over BMW's speed and the dial's line). `oem_top` (mask_mode 3, 0.14.3) gave an oval: dropped. `fullview_lite` (0.14.4: smaller host rect, same mask) gave a plain
+rectangle on the car: the mask belongs to the host rectangle, so the rectangle must stay FullView's. Dropped in 0.14.5.
+Nathan wants EXACTLY FullView's shape (the black window between the grey dials), only a bit further left (BMW's small line
+above the speed is still on the grey part). 0.14.5: setting `mapExtendLeft` (default 70 px, steps 0-160) widens FullView's
+rectangle to the left only (x 144-ext, w 1632+ext): the shape's left edge moves ~0.85 x ext out, the right edge ~0.18 x ext
+inwards. Not tried on the car. Test: `node test/cockpit/map-host.test.js`.
 
 ## Bier style screens
 

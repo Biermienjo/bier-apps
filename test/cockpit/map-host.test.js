@@ -43,19 +43,13 @@ r._syncMapHost('center_panel', 'standard', false, true, 52);
 assert.strictEqual(r.hostModeActive, 'native', 'Center Small Map stays BMW\'s own map under its dials');
 console.log('ok   without the panel, or in Center Small Map: BMW\'s own map');
 
-// 0.14.4: FullView Lite: FullView's mask and shape, only the part that shows is sent, at the same scale
+// 0.14.5: FullView wider to the left: the rectangle (and with it the mask) grows to the left only
 ({ r, calls } = renderer());
-r.mapLite = true;
+r.mapExtendLeft = 70;
 r._syncMapHost('fullview_dials', 'standard', false, true, 52);
 o = calls[0][2];
-assert.strictEqual(o.mask_mode, 1, 'the same mask as FullView');
-assert.ok(o.x >= 380 && o.x + o.w <= 1510 && o.y >= 100 && o.y + o.h <= 620, 'the part between the dials: ' + JSON.stringify(o));
-assert.ok(Math.abs(o.w / o.src_w - 1632 / 1088) < 0.02, 'the same scale across as FullView (1.5)');
-assert.ok(Math.abs(o.h / o.src_h - 668 / 440) < 0.03, 'the same scale down as FullView');
-// the map point at panel (x, y) is the same in both: FullView x = 144 + sx * 1.5 and Lite x = o.x + (sx - src_x) * 1.5
-const full = renderer(); full.r._syncMapHost('fullview_dials', 'standard', false, true, 52); const f = full.calls[0][2];
-const fx = (sx) => f.x + (sx - f.src_x) * f.w / f.src_w, lx = (sx) => o.x + (sx - o.src_x) * o.w / o.src_w;
-assert.ok(Math.abs(fx(500) - lx(500)) <= 2 && Math.abs(fx(300) - lx(300)) <= 2, 'the map does not move');
-assert.ok(o.w * o.h < 0.6 * f.w * f.h, 'about half the pixels of FullView: ' + Math.round(o.w * o.h / (f.w * f.h) * 100) + ' %');
-assert.strictEqual(o.src_h % 8, 0);
-console.log('ok   FullView Lite: the same mask and scale, ' + Math.round(o.w * o.h / (f.w * f.h) * 100) + ' % of FullView\'s pixels');
+assert.ok(o.mask_mode === 1 && o.x === 74 && o.x + o.w === 1776 && o.y === 0 && o.h === 668, JSON.stringify(o));
+const fl = (f) => o.x + f * o.w, f0 = (f) => 144 + f * 1632;
+assert.ok(f0(0.15) - fl(0.15) > 50, 'the left edge of the shape moves out by ~60 px');
+assert.ok(Math.abs(f0(0.82) - fl(0.82)) < 16, 'the right edge stays within 16 px');
+console.log('ok   FullView: 70 px wider to the left, the right side stays');

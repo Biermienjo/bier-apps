@@ -786,27 +786,19 @@ class OverlayRenderer {
         return { w: 1088, h: 480 };
     }
 
-    /** 0.14.4: the visible part of FullView's host: the same scale (1.5 across, 1.52 down), the middle of the map
-     *  target's picture, so nothing moves or stretches; about half the bytes. */
-    _liteHostRect() {
-        const ms = this._parseMapTargetSize(), kx = 1632 / ms.w, ky = 668 / Math.max(32, Math.min(ms.h, Math.floor((ms.h * 668) / 720) & ~7));
-        const srcX = Math.floor((388 - 144) / kx / 2) * 2, srcY = Math.floor(104 / ky / 2) * 2;
-        const srcW = Math.floor(1116 / kx / 4) * 4, srcH = Math.floor(512 / ky / 8) * 8;
-        return { target: 'map', x: 144 + Math.round(srcX * kx), y: Math.round(srcY * ky), w: Math.round(srcW * kx), h: Math.round(srcH * ky),
-            src_x: srcX, src_y: srcY, src_w: srcW, src_h: srcH, shown: 1 };
-    }
-
     _fullviewHostRect() {
-        if (this.mapLite) return this._liteHostRect();
         // Stretch hosted map across y=0..668 (video shaders strictly discard side bottom & GEAR_WIN 1380..1460, y>=656).
         const ms = this._parseMapTargetSize();
         const dstH = 668;
+        const ext = Math.max(0, Math.min(200, Math.round(Number(this.mapExtendLeft) || 0)));
         const srcH = Math.max(32, Math.min(ms.h, Math.floor((ms.h * dstH) / 720) & ~7));
         return {
             target: 'map',
-            x: 144,
+            // 0.14.5: the mask belongs to this rectangle, so widen the rectangle to the left only: the left edge of
+            // FullView's shape moves out ~0.85 x extend, the right edge only ~0.18 x extend (inwards)
+            x: 144 - ext,
             y: 0,
-            w: 1632,
+            w: 1632 + ext,
             h: dstH,
             src_x: 0,
             src_y: 0,
@@ -838,7 +830,7 @@ class OverlayRenderer {
         this.bezelMaskMode = maskModeNum === 1 ? 'dials' : (maskModeNum === 2 ? 'center' : (maskModeNum === 3 ? 'standby' : 'off'));
         if (!this.cr) return;
 
-        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (this.mapLite ? 'lite' : 'full');
+        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (Number(this.mapExtendLeft) || 0);
         if (key === this.hostConfigKey) return;
         this.hostConfigKey = key;
 
@@ -1096,9 +1088,8 @@ class OverlayRenderer {
         const lanesOn = Boolean((hn && hn.hasLanes) || t.navHasLanes);
 
         this._readClusterRenderStatus(now);
-        // 0.14.4: 'fullview_lite': FullView's shape and mask (the map between the dials, over BMW's speed), but only the part
-        // of its host that shows is uploaded (x 388-1504, y 104-616); the sides behind the dials were sent for nothing
-        this.mapLite = s.mapHostMode === 'fullview_lite';
+        this.mapExtendLeft = Number(s.mapExtendLeft);
+        if (!Number.isFinite(this.mapExtendLeft)) this.mapExtendLeft = 70;
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
             : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');

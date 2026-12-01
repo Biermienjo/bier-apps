@@ -787,6 +787,7 @@ class OverlayRenderer {
     }
 
     _fullviewHostRect() {
+        if (this.mapBand) return this._bandHostRect();
         // Stretch hosted map across y=0..668 (video shaders strictly discard side bottom & GEAR_WIN 1380..1460, y>=656).
         const ms = this._parseMapTargetSize();
         const dstH = 668;
@@ -802,6 +803,18 @@ class OverlayRenderer {
             src_w: ms.w,
             src_h: srcH,
             shown: 1,
+        };
+    }
+
+    /** 0.14.2: FullView's width, the OEM map window's height: the map band from y 126 to 594 (centred on the OEM window's
+     *  360), 1.5 times the map's own 1088 x 312 middle band, so the map is not squashed. About 0.7 of FullView's pixels:
+     *  more updates through the KOMBI link. Same mask, same place on the sides. */
+    _bandHostRect() {
+        const ms = this._parseMapTargetSize(), k = 1632 / ms.w;
+        const srcH = Math.max(32, Math.floor(Math.floor(468 / k) / 8) * 8), dstH = Math.round(srcH * k);
+        return {
+            target: 'map', x: 144, y: Math.round(360 - dstH / 2), w: 1632, h: dstH,
+            src_x: 0, src_y: Math.max(0, Math.floor((ms.h - srcH) / 2 / 2) * 2), src_w: ms.w, src_h: srcH, shown: 1,
         };
     }
 
@@ -827,7 +840,7 @@ class OverlayRenderer {
         this.bezelMaskMode = maskModeNum === 1 ? 'dials' : (maskModeNum === 2 ? 'center' : (maskModeNum === 3 ? 'standby' : 'off'));
         if (!this.cr) return;
 
-        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0');
+        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (this.mapBand ? 'band' : 'full');
         if (key === this.hostConfigKey) return;
         this.hostConfigKey = key;
 
@@ -1085,6 +1098,7 @@ class OverlayRenderer {
         const lanesOn = Boolean((hn && hn.hasLanes) || t.navHasLanes);
 
         this._readClusterRenderStatus(now);
+        this.mapBand = s.mapHostMode === 'wide_band';          // FullView's mask and sides with the OEM window's height
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
             : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');

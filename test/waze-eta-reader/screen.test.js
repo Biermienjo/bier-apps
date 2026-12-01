@@ -27,8 +27,9 @@ let current = null, cleared = 0;
 const preview = { selected: () => current, current: () => current && current.value, stop: () => { current = null; },
     toggle: (s) => { current = current === s ? null : s; } };
 const state = { ready: true, clusterVisible: true, frames: { count: 12, mb: 9 }, speed: 57.2,
-    data: { code: 'live', eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'left', distance: '70 m' }, limit: { kmh: 50, at: Date.now() } } };
-const background = { preview, snapshot: () => state, keptFrames() {}, clearFrames: () => { cleared++; } };
+    data: { unknown: 3, code: 'live', eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'left', distance: '70 m' }, limit: { kmh: 50, at: Date.now() } } };
+let unknownCleared = 0;
+const background = { preview, snapshot: () => state, keptFrames() {}, clearFrames: () => { cleared++; }, clearUnknown: () => { unknownCleared++; } };
 
 let draw, targets = {}, shot, recorded;
 const bar = {}, hidden = [];
@@ -92,6 +93,7 @@ const onScreen = () => Object.keys(targets).forEach((k) => { const t = targets[k
     console.log('ok   every part: on, size, 10 px moves, reset, held on screen, demos');
     await tap('rail_frames'); png('route-frames'); onScreen();
     await tap('collect_clear'); assert.strictEqual(cleared, 1);
+    await tap('unknown_clear'); assert.strictEqual(unknownCleared, 1);
     await tap('collect'); assert.strictEqual(values.collect, true);
     await redraw(); assert.ok(!targets.collect_clear, 'no deleting while keeping');
     console.log('ok   frame collector page');

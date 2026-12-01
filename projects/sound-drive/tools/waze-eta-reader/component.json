@@ -1,7 +1,7 @@
 {
   "id": "waze-eta-reader",
   "kind": "tool",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "title": "Bier Route Reader",
   "description": "Local reader for Waze ETA and maneuvers on iOS CarPlay.",
   "mguHmi": ["ID7"],
@@ -10,6 +10,7 @@
     { "path": "reader.js", "mode": "0644" },
     { "path": "ocr.js", "mode": "0644" },
     { "path": "collector.js", "mode": "0644" },
+    { "path": "unknown.js", "mode": "0644" },
     { "path": "eta-atlas.json", "mode": "0644" },
     { "path": "sign-glyphs.json", "mode": "0644" },
     { "path": "OFL-Inter.txt", "mode": "0644" },

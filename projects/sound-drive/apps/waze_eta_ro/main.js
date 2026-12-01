@@ -403,9 +403,10 @@ function background({ app, settings, signals, log }) {
         if (!pending && leased) request('stop').catch(() => {});
         condition.stop(); speedWatch.stop();
     });
+    const clearUnknown = () => request('uclear').then(r => { data = Object.assign({}, data, { unknown: 0 }); }).catch(() => {});
     const clearFrames = () => request('cclear').then(r => { frames = r.frames || null; }).catch(() => {});
     const keptFrames = () => request('cstat').then(r => { frames = r.frames || null; }).catch(() => {});
-    return { refresh, preview, clearFrames, keptFrames, snapshot: () => ({ data, ready, frames, speed: Date.now() - speedAt < SPEED_MAX_AGE ? speed : null, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
+    return { refresh, preview, clearFrames, clearUnknown, keptFrames, snapshot: () => ({ data, ready, frames, speed: Date.now() - speedAt < SPEED_MAX_AGE ? speed : null, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
 }
 
 // 0.6.0: the screen in the Bier style (screen.js). The bar buttons only matter where the screen takes no touch.

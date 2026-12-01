@@ -17,7 +17,10 @@ const LEFT = ['001000000000', '011000000000', '111111100000', '111111111000',
 // 'straight': the up arrow of "continue" cards, learned from this car's iPhone (frames of 1 Dec 2026)
 const STRAIGHT = ['000001100000', '000111111000', '011111111110', '111111111111', '000011100000', '000011100000', '000011100000', '000011100000',
     '000011100000', '000011100000', '000011100000', '000011100000', '000011100000', '000011100000', '000011100000', '000001100000'];
-const ARROWS = { left: LEFT.join(''), right: LEFT.map(row => [...row].reverse().join('')).join(''), straight: STRAIGHT.join('') };
+// the same arrow with a flat head, which Waze draws on some roads (a highway; frames of 1 Dec 2026)
+const STRAIGHT_FLAT = '001111111100111111111111111111111111000011110000000011110000000011110000000011110000000011110000000011110000000011110000000011110000000011110000000011110000000011110000000011110000000011110000';
+const ARROWS = { left: LEFT.join(''), right: LEFT.map(row => [...row].reverse().join('')).join(''), straight: [STRAIGHT.join(''), STRAIGHT_FLAT] };
+const arrowCost = (glyph, ref) => (Array.isArray(ref) ? Math.min(...ref.map(r => shapeCost(glyph, r))) : shapeCost(glyph, ref));
 
 const FORK_ROUTE = [
     '000000111111','000000011111','000000011111','000001111111','000011110011','000111000000','011110000000','111100000000',
@@ -409,8 +412,8 @@ function cardShift(frame, width, height) {
     return shift > 60 && shift < 140 ? shift : 0;
 }
 
-function readTurn(frame, width, height, templates, layout) {
-    if (frame.length !== width * height * 4) return null;
+// 0.5.3: where the card's icon and distance are (reference pixels), for readTurn and for the crops of what is unreadable
+function turnAreas(frame, width, height, layout) {
     let areas = (layout === 'dashboard' && cardAreas(frame, width, height)) || TURNS[layout];
     if (!areas) return null;
     if (layout === 'dashboard') {
@@ -431,6 +434,13 @@ function readTurn(frame, width, height, templates, layout) {
         const shift = cardShift(frame, width, height);
         if (shift) areas = areas.map(a => [a[0], a[1] + shift, a[2], a[3] + shift]);
     }
+    return areas;
+}
+
+function readTurn(frame, width, height, templates, layout) {
+    if (frame.length !== width * height * 4) return null;
+    const areas = turnAreas(frame, width, height, layout);
+    if (!areas) return null;
     const exit = roundabout(frame, width, height, areas[0], templates);
     if (exit === 0) return null;
     const fork = exit === null ? readFork(frame, width, height, areas[0]) : null;
@@ -441,7 +451,7 @@ function readTurn(frame, width, height, templates, layout) {
             const arrow = line(frame, width, height, areas[0], threshold);
             const glyph = arrow[0];
             const valid = arrow.length === 1 && glyph.height >= height * 0.055 && glyph.aspect >= 0.3 && glyph.aspect <= 1.1;
-            const ranks = valid ? Object.keys(ARROWS).map(kind => ({ kind, cost: shapeCost(glyph, ARROWS[kind]) }))
+            const ranks = valid ? Object.keys(ARROWS).map(kind => ({ kind, cost: arrowCost(glyph, ARROWS[kind]) }))
                 .sort((a, b) => a.cost - b.cost) : null;
             if (ranks && ranks[0].cost <= 0.15 && ranks[1].cost - ranks[0].cost >= 0.13) kind = ranks[0].kind;
             else if (lanes) kind = 'lanes';
@@ -501,6 +511,36 @@ function readAlert(frame, width, height, templates) {
     return { kind: icon >= 20 ? 'camera' : 'alert', distance };
 }
 
+// 0.5.3: what is on screen but could not be read, as pixel rects { kind, x, y, w, h } the reader keeps small crops of,
+// to learn from at the next drive instead of driving every road: a sign (its digits not known), an alert card
+// (no distance), a turn icon it only calls 'other'. found: { wantsLimit, limit, wantsAlert, alert, turn }.
+function unreadable(frame, width, height, layout, found) {
+    const out = [], sx = width / 1280, sy = height / 480;
+    const rect = (kind, x, y, w, h) => {
+        const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
+        out.push({ kind, x: x0, y: y0, w: Math.min(width - x0, Math.round(w)), h: Math.min(height - y0, Math.round(h)) });
+    };
+    if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return out;
+    if (found.wantsLimit && !found.limit && layout) {
+        const ring = signRing(frame, width, height, layout);
+        if (ring) rect('sign', (ring.x - ring.radius - 10) * sx, (ring.y - ring.radius - 10) * sy, (ring.radius + 10) * 2 * sx, (ring.radius + 10) * 2 * sy);
+    }
+    if (found.wantsAlert && !found.alert) {
+        const x = Math.round(400 * width / 1920);
+        let top = -1, run = 0;
+        for (let y = Math.round(430 * height / 720); y < height; y++) {
+            if (ORANGE(frame, (y * width + x) * 4)) { if (!run) top = y; run++; } else if (run < 30) { run = 0; top = -1; } else break;
+        }
+        if (run >= 30 * height / 720) rect('alert', 150 * width / 1920, top - 190 * height / 720, 670 * width / 1920, 180 * height / 720);
+    }
+    if (found.turn && found.turn.kind === 'other' && layout) {
+        const areas = turnAreas(frame, width, height, layout);
+        if (areas) rect('icon', areas[0][0] * sx, Math.min(areas[0][1], areas[1][1]) * sy, (areas[1][2] - areas[0][0]) * sx,
+            (Math.max(areas[0][3], areas[1][3]) - Math.min(areas[0][1], areas[1][1])) * sy);
+    }
+    return out;
+}
+
 const WAZE_DOCK = [
     '000001110000','000100000100','001011111010','000111111100','000111111101','011110110110','011110110110','001111111110',
     '001110110110','101110010110','011111001101','101111111100','010001111000','000000000000','001001100100','000110011000',
@@ -538,7 +578,8 @@ function signModel(templates) {
 // disambiguate the sign from the actual speed in the adjacent dark dial.
 // This car's iPhone (frames in test/waze-eta-reader): the sign's rim is purple-blue, about 115,115,254; the upstream
 // frames' rim is red. Either is a rim.
-function readSpeedLimit(frame, width, height, templates, layout) {
+// the sign's ring (reference pixels: its centre and radius), or null
+function signRing(frame, width, height, layout) {
     if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return null;
     const origin = { dashboard: [695, 59], fullscreen: [1185, 52] }[layout];
     if (!origin) return null;
@@ -563,8 +604,13 @@ function readSpeedLimit(frame, width, height, templates, layout) {
         }
     }
     rings.sort((a, b) => b.rank - a.rank);
-    if (!rings.length) return null;
-    const { x, y, radius } = rings[0];
+    return rings.length ? rings[0] : null;
+}
+
+function readSpeedLimit(frame, width, height, templates, layout) {
+    const ring = signRing(frame, width, height, layout);
+    if (!ring) return null;
+    const { x, y, radius } = ring, sy = height / 480;
     const rect = [x - radius * 0.68, y - radius * 0.58, x + radius * 0.68, y + radius * 0.64];
     const counts = new Map();
     for (const cutoff of [80, 110, 125, 140]) {
@@ -581,4 +627,4 @@ function readSpeedLimit(frame, width, height, templates, layout) {
     return counts.size === 1 && [...counts.values()][0] >= 2 ? [...counts.keys()][0] : null;
 }
 
-module.exports = { model, readEta, readMetricTrip, readTurn, readSpeedLimit, readAlert, hasWazeDock };
+module.exports = { model, readEta, readMetricTrip, readTurn, readSpeedLimit, readAlert, unreadable, hasWazeDock };

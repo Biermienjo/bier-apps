@@ -57,6 +57,7 @@ function createScreen(o) {
         stopDemo: () => { if (preview()) preview().stop(); },
         collect: () => set('collect', !settings.get('collect')),
         clearFrames: () => { if (background && !settings.get('collect')) background.clearFrames(); },
+        clearUnknown: () => { if (background) background.clearUnknown(); },
         go: (id) => { page = id; },
     };
 
@@ -125,6 +126,10 @@ function createScreen(o) {
         UI.text(cv, 'The pictures show your map. Fetch them with Phone Terminal.', x + 32, top + 234, 18, UI.C.dim);
         if (on) UI.text(cv, 'Switch keeping off to delete them.', x + 32, top + 290, 18, UI.C.faint);
         else UI.button(cv, 'collect_clear', x + 32, top + 262, 320, 48, 'Delete kept frames', act.clearFrames);
+        // 0.7.1: the reader keeps small crops of signs, alerts and arrows it could not read, by itself
+        const unknown = (state.data || {}).unknown;
+        UI.text(cv, 'Unreadable crops kept: ' + (typeof unknown === 'number' ? unknown : '-'), x + w / 2, top + 292, 18, UI.C.dim);
+        if (typeof unknown === 'number' && unknown > 0) UI.button(cv, 'unknown_clear', x + w - 330, top + 262, 300, 48, 'Delete these', act.clearUnknown);
     }
 
     function draw(cv, now) {

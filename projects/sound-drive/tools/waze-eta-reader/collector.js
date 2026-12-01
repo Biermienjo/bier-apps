@@ -86,4 +86,4 @@ function createCollector(o) {
     };
 }
 
-module.exports = { createCollector, EVERY_MS, GRACE_MS, DIR };
+module.exports = { createCollector, freeKb, EVERY_MS, GRACE_MS, DIR };

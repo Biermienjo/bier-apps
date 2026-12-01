@@ -3,8 +3,9 @@
 const fs = require('fs');
 const net = require('net');
 const { execFile } = require('child_process');
-const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, readAlert, hasWazeDock } = require('./ocr');
+const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, readAlert, unreadable, hasWazeDock } = require('./ocr');
 const { createCollector } = require('./collector');
+const { createUnknowns } = require('./unknown');
 // 0.5.0: a picture every 1.5 s, not every 4 (reading one takes a few ms on a PC): a turn or a limit needs two that
 // agree, so it showed after 8 s and followed the road 4 s behind
 // 0.5.2: every 0.5 s (a picture is grabbed and read in well under that on a PC; the app shows the rate it gets)
@@ -152,6 +153,7 @@ function state(now) {
 function run() {
     const probe = state(Date.now);
     const collector = createCollector();
+    const unknowns = createUnknowns();       // 0.5.3: small crops of what could not be read
     let templates;
     const interfaceInfo = {
         name: 'CarPlayManager', serviceId: 64353, version: { major: 0, minor: 5 },
@@ -275,6 +277,10 @@ function run() {
                 const turn = layout && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, layout) : null;
                 captureFailures = 0;
                 rate.noted(capturedAt, Date.now() - capturedAt, Date.now() - readStart);
+                if (dims[0] === 1920 && dims[1] === 720) {
+                    const missed = unreadable(frame, dims[0], dims[1], layout, { wantsLimit: dock, limit, wantsAlert: probe.wantsAlert(), alert, turn });
+                    if (missed.length) unknowns.offer(frame, dims[0], missed);
+                }
                 probe.result(token, eta, 'no-eta', turn, limit, capturedAt, alert);
                 // 0.4.0: frames kept for calibration, only with the switch on (collector.js)
                 if (probe.wantsCollect() && dims[0] === 1920 && dims[1] === 720) collector.offer(frame, !!eta);
@@ -305,11 +311,12 @@ function run() {
             else if (command === 'collect') probe.start('collect');
             else if (command === 'cstop') probe.stopCollect();
             else if (command === 'cclear') collector.clear();
-            else if (command !== 'get' && command !== 'cstat') { socket.destroy(); return; }
+            else if (command === 'uclear') unknowns.clear();
+            else if (command !== 'get' && command !== 'cstat' && command !== 'ustat') { socket.destroy(); return; }
             // 'cstat', 'collect', 'cstop', 'cclear' answer with what is kept; the others as before
             if (command[0] === 'c') { socket.end(JSON.stringify({ frames: collector.status() }) + '\n'); }
             else socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail,
-                pace: { everyMs: rate.every, grabMs: rate.grab, readMs: rate.read } })) + '\n');
+                pace: { everyMs: rate.every, grabMs: rate.grab, readMs: rate.read }, unknown: unknowns.status().count })) + '\n');
             if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect' || command === 'alert') refreshGuidance();
             scheduleCapture();
         });

@@ -222,6 +222,14 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   - Speed limit with the true speed beside it: done in 0.5.0 (see the CarPlay layouts above), to try on the car.
   - Lane guidance: `readLanes` and `drawLanes` exist (fullscreen layout only), not calibrated for this car.
   - Arrival time from `ProjectedModeGuiding.waypoints` when the screen cannot be read (the item above).
+- Reader 0.5.3 keeps small crops by itself (no switch) of what it sees but cannot read: a speed-limit sign with a digit
+  it does not know (the reader knows 0 1 2 3 5 7 9 on Waze's sign: 40, 60, 80 are unread, never guessed), an alert
+  card with no readable distance, a turn icon it only calls 'other'. Only the sign, the card or the icon, one of a kind
+  per 30 s, at most 60, in `/var/opt/waze-eta-reader/unknown` (`unknown.js`). Fetch: Phone Terminal,
+  `cd /var/opt/waze-eta-reader && tar -cf /tmp/waze-unknown.tar unknown`, then `rm /tmp/waze-unknown.tar`. Bier Route's
+  Frames page shows the count and can delete them. On the 84 frames of 1 Dec it would have kept 3 icons, no sign, no alert.
+  Alerts and turn icons are read by structure (an orange button over a "In N m" row; an icon left of a distance), so a
+  new kind of alert should still come out as kind alert with its distance, a new icon as 'other' with its distance.
 - [ ] **Frames still wanted for the reader** (research 1 Dec 2026, Waze help pages; no source shows the CarPlay cards):
   alerts Waze users can report: police (visible, hidden, other side, mobile camera), accident (minor, major), traffic
   jam (moderate, heavy, standstill), hazard on the road (construction, car on shoulder, broken traffic light, pothole,

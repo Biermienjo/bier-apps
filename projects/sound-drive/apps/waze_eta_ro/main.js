@@ -9,9 +9,11 @@ const { PANEL, CENTER, ORIGIN, hasPanel } = require('./kit/cluster-panel');
 const { displayPreview } = require('./kit/display-preview');
 const { menuLanguage } = require('./kit/menu-language');
 const { watchRetry } = require('./kit/watch-retry');
+const speedCard = require('./limit_card');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const READER_POLL_MS = 2000;
+const SPEED_MAX_AGE = 5000, SPEED_REDRAW_MS = 200;
 const TEXTURE_SCALE = 3, GLASS_SCALE = 4;
 const CARD_FILL = [52, 52, 52, 232];
 const ETA_CARD = { margin: 7, top: 9, faceHeight: 34, radius: 11, shadowX: 1, shadowY: -1, spread: 6, shadowAlpha: 62 };
@@ -23,6 +25,9 @@ const PARTS = [
     { row: 'WE_CL', enabled: 'cluster', keys: ['clusterX', 'clusterY', 'clusterSize'], base: [544, 425], target: 'panel', w: 270, h: 48 },
     { row: 'WE_TH', enabled: 'turnHud', keys: ['turnHudX', 'turnHudY', 'turnHudSize'], base: [415, 185], target: 'hud', w: 118, h: 44, turn: true },
     { row: 'WE_TC', enabled: 'turnCluster', keys: ['turnClusterX', 'turnClusterY', 'turnClusterSize'], base: [544, 120], target: 'panel', w: 138, h: 56, turn: true },
+    // 0.5.0: Waze's speed limit with the car's own speed beside it (limit_card.js)
+    { row: 'WE_LH', enabled: 'limitHud', keys: ['limitHudX', 'limitHudY', 'limitHudSize'], base: [260, 330], target: 'hud', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
+    { row: 'WE_LC', enabled: 'limitCluster', keys: ['limitClusterX', 'limitClusterY', 'limitClusterSize'], base: [200, 330], target: 'panel', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
 ];
 const MOVES = { LEFT: [0, -10], RIGHT: [0, 10], UP: [1, -10], DOWN: [1, 10] };
 const STATUS = {
@@ -45,6 +50,7 @@ const DETAILS = {
     'reader-off': ['Reader is not running', 'Cititorul nu este pornit'],
 };
 const DEMO_ETA = { arrival: '16:28', duration: '12 min', distance: '6 km', demo: true };
+const DEMO_LIMIT = { limit: 50, speed: 57, demo: true };    // above the limit, so the red shows
 const DEMO_TURNS = [
     { kind: 'right', distance: '530 m', demo: true },
     { kind: 'left', distance: '70 m', demo: true },
@@ -181,7 +187,7 @@ function drawOverlay(part, value) {
     return Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
 }
 
-const isClusterEta = part => part.target === 'panel' && !part.turn;
+const isClusterEta = part => part.target === 'panel' && !part.turn && !part.limit;
 
 function roundedDistance(dx, dy) {
     return dx > 0 && dy > 0 ? Math.sqrt(dx * dx + dy * dy) : Math.max(dx, dy);
@@ -257,9 +263,13 @@ function background({ app, settings, signals, log }) {
         if (stopped && collecting) request('cstop').catch(() => {});
     }
     let client, connected = false;
+    // the car's speed, for the card beside the limit: the signal Bier Cockpit shows
+    let speed = null, speedAt = 0, speedDrawn = 0;
     const layers = new Map();
     const preview = displayPreview(signals, log, () => ready && !stopped, draw);
     const want = () => ready && PARTS.some(part => settings.get(part.enabled));
+    const wantNavigation = () => ready && PARTS.some(part => !part.limit && settings.get(part.enabled));
+    const wantLimit = () => ready && PARTS.some(part => part.limit && settings.get(part.enabled));
     const polling = () => want() || (ready && !!settings.get('collect'));
     const drop = (part) => {
         const layer = layers.get(part);
@@ -274,11 +284,13 @@ function background({ app, settings, signals, log }) {
     function draw() {
         const now = Date.now();
         const fresh = (value, ttl) => value && now >= value.at && now - value.at < ttl ? value : null;
-        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 9500);
+        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 9500), read = fresh(data.limit, 9500);
+        const limit = read && speedCard.limitValue(read.kmh, now - speedAt < SPEED_MAX_AGE ? speed : null);
         const sample = preview.current();
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
-            const value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && (part.turn ? turn : eta);
+            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && (part.limit ? limit : part.turn ? turn : eta);
+            if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
             if (value) values.set(part, value);
         }
         if (!values.size) { close(); return; }
@@ -298,14 +310,14 @@ function background({ app, settings, signals, log }) {
             if (!rect) continue;
             const shape = JSON.stringify(rect);
             if (!layer) {
-                const scale = isClusterEta(part) ? GLASS_SCALE : TEXTURE_SCALE;
+                const scale = isClusterEta(part) ? GLASS_SCALE : part.limit ? speedCard.SCALE : TEXTURE_SCALE;
                 const ref = client.image(Object.assign({ target, klass: 'overlay', z: part.turn ? 13 : 12,
-                    iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: 2, contend: 0, yield: 1 }, rect));
+                    iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit ? 5 : 2, contend: 0, yield: 1 }, rect));
                 if (!ref) continue;
                 layers.set(part, layer = { ref, target, shape });
             } else if (shape !== layer.shape) { client.set(layer.ref, rect); layer.shape = shape; }
             const value = values.get(part);
-            const key = (value.demo ? 'demo:' : '') + (part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : etaLabel(value));
+            const key = (value.demo ? 'demo:' : '') + (part.limit ? [value.kmh, value.speed, value.over].join(':') : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : etaLabel(value));
             if (layer.key === key) continue;
             if (isClusterEta(part)) {
                 const frame = glassFrame(part, value, layer.width);
@@ -313,7 +325,7 @@ function background({ app, settings, signals, log }) {
                     layer.width = frame.width;
                     layer.key = key;
                 }
-            } else if (client.pixels(layer.ref, null, drawOverlay(part, value))) layer.key = key;
+            } else if (client.pixels(layer.ref, null, part.limit ? speedCard.drawLimit(part, value) : drawOverlay(part, value))) layer.key = key;
         }
     }
     async function refresh() {
@@ -321,9 +333,12 @@ function background({ app, settings, signals, log }) {
         pending = true;
         const reading = want();
         try {
+            const navigation = wantNavigation(), limit = wantLimit();
             const maneuvers = PARTS.some(part => part.turn && settings.get(part.enabled));
-            data = await request(reading ? (maneuvers ? 'start' : 'eta') : 'stop');
-            leased = reading;
+            if (navigation || leased) data = await request(navigation ? (maneuvers ? 'start' : 'eta') : 'stop');
+            leased = navigation;
+            // its own lease in the reader (it runs out by itself); the answer carries the ETA and turn too
+            if (limit && !stopped) data = await request('limit');
         } catch (error) {
             data = Object.assign({}, data, { code: 'unavailable', captureDetail: error.code === 'EACCES' ? 'access-denied' :
                 error.code === 'ENOENT' ? 'reader-off' : '' });
@@ -348,23 +363,31 @@ function background({ app, settings, signals, log }) {
             tick();
         },
     }, log, { pollMs: 10000, poll: () => PARTS.some(part => settings.get(part.enabled)) || !!settings.get('collect') });
+    const speedWatch = watchRetry(signals, 'de.bmw.infotainment.vehicle.Vehicle2', '1', {
+        statusCarSpeed2: (v) => {
+            const kmh = speedCard.speedKmh(v);
+            if (kmh === null) return;
+            speed = kmh; speedAt = Date.now();
+            if (wantLimit() && data.limit && speedAt - speedDrawn >= SPEED_REDRAW_MS) { speedDrawn = speedAt; draw(); }
+        },
+    }, log, { pollMs: 1000, poll: wantLimit });
     settings.onChange(tick);
     app.on('shutdown', () => {
         stopped = true;
         if (collecting) request('cstop').catch(() => {});
         clearInterval(timer); preview.stop(); close();
         if (!pending && leased) request('stop').catch(() => {});
-        condition.stop();
+        condition.stop(); speedWatch.stop();
     });
     const clearFrames = () => request('cclear').then(r => { frames = r.frames || null; }).catch(() => {});
     const keptFrames = () => request('cstat').then(r => { frames = r.frames || null; }).catch(() => {});
-    return { refresh, preview, clearFrames, keptFrames, snapshot: () => ({ data, ready, frames, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
+    return { refresh, preview, clearFrames, keptFrames, snapshot: () => ({ data, ready, frames, speed: Date.now() - speedAt < SPEED_MAX_AGE ? speed : null, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
 }
 
 function start(ctx) {
     const { app, ui, settings, background } = ctx;
     const language = menuLanguage(ctx), { t } = language;
-    const samples = PARTS.map(part => (part.turn ? DEMO_TURNS : [DEMO_ETA]).map(value => ({ part, value })));
+    const samples = PARTS.map(part => (part.limit ? [DEMO_LIMIT] : part.turn ? DEMO_TURNS : [DEMO_ETA]).map(value => ({ part, value })));
     const selected = () => background && background.preview.selected();
     const adjustable = part => settings.get(part.enabled) || selected() && selected().part === part;
     const shown = new Map();
@@ -411,6 +434,9 @@ function start(ctx) {
             t('Kept frames · —', 'Cadre salvate · —'));
         show('enabled', 'WE_COLLECT_CLEAR', !settings.get('collect'));
         show('text', 'WE_ETA', data.eta ? etaLabel(data.eta) : t('Estimated arrival', 'Sosire estimata') + ' · —');
+        const shownLimit = data.limit ? speedCard.limitValue(data.limit.kmh, state.speed) : null;
+        show('text', 'WE_LIMIT_STATUS', t('Limit read', 'Limita citita') + ' · ' + (data.limit ? data.limit.kmh + ' km/u' : '—') +
+            (shownLimit && shownLimit.speed !== null ? t(' · your speed ', ' · viteza ') + shownLimit.speed : ''));
         show('text', 'WE_MAP_STATUS', state.clusterVisible ? t('Waze overlay on cluster', 'Afisaj Waze pe bord') :
             t('Waiting for cluster overlay', 'Asteapta afisajul pe bord'));
         show('text', 'WE_DEMO_STATUS', background && background.preview.current() ?

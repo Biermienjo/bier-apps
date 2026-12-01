@@ -8,13 +8,13 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const assert = require('assert');
-const { model, readEta, readTurn } = require('../../projects/sound-drive/tools/waze-eta-reader/ocr');
+const { model, readEta, readTurn, readSpeedLimit, hasWazeDock } = require('../../projects/sound-drive/tools/waze-eta-reader/ocr');
 
 const CASES = [
     { file: 'split-roundabout.rgb.gz', layout: 'dashboard',
-      eta: { arrival: '01:19', duration: '7 min', distance: '5 km' }, turn: { kind: 'roundabout', distance: '600 m', exit: 1 } },
+      eta: { arrival: '01:19', duration: '7 min', distance: '5 km' }, turn: { kind: 'roundabout', distance: '600 m', exit: 1 }, limit: 30 },
     { file: 'full-left.rgb.gz', layout: 'fullscreen',
-      eta: { arrival: '01:33', duration: '7 min', distance: '4,3 km' }, turn: { kind: 'left', distance: '30 m' } },
+      eta: { arrival: '01:33', duration: '7 min', distance: '4,3 km' }, turn: { kind: 'left', distance: '30 m' }, limit: 30 },
 ];
 
 const templates = model([require('../../projects/sound-drive/tools/waze-eta-reader/eta-atlas.json')]);
@@ -28,6 +28,18 @@ for (const c of CASES) {
         assert.strictEqual(eta.layout, c.layout);
         assert.deepStrictEqual({ arrival: eta.arrival, duration: eta.duration, distance: eta.distance }, c.eta);
         assert.deepStrictEqual(turn, c.turn);
+        assert.ok(hasWazeDock(frame, 1920, 720), 'Waze icon in the CarPlay dock (the limit is only read when it is there)');
+        // the other dock icons are not Waze: with Waze's square painted over, it is not found
+        const other = Buffer.from(frame);
+        for (let y = 200; y < 300; y++) for (let x = 30; x < 130; x++) other.fill(0, (y * 1920 + x) * 4, (y * 1920 + x) * 4 + 3);
+        assert.ok(!hasWazeDock(other, 1920, 720), 'no Waze icon, no dock');
+        // no sign, no limit: the dial with the driven speed beside it is not read as one
+        const bare = Buffer.from(frame), at = eta.layout === 'fullscreen' ? [1778, 78] : [1043, 89];
+        for (let y = -34; y <= 34; y++) for (let x = -34; x <= 34; x++) if (x * x + y * y <= 34 * 34) {
+            const i = ((at[1] + y) * 1920 + at[0] + x) * 4; bare[i] = 61; bare[i + 1] = 45; bare[i + 2] = 37;
+        }
+        assert.strictEqual(readSpeedLimit(bare, 1920, 720, templates, eta.layout), null, 'no sign, no limit');
+        assert.strictEqual(readSpeedLimit(frame, 1920, 720, templates, eta.layout), c.limit, 'speed limit');
         console.log('ok   ' + c.file);
     } catch (e) {
         failed++;

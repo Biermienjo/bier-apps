@@ -1,0 +1,47 @@
+'use strict';
+/**
+ * limit_card.js - the speed limit read from Waze with the car's own speed beside it, red above the limit
+ * (0.5.0, Biermienjo/bier-apps). The speed is the signal Bier Cockpit shows, without any offset. Node 8.
+ */
+const { ScaledCanvas } = require('./kit/canvas');
+
+const SPEED_FACTOR = 0.015625, SPEED_INVALID = 65535;
+const CARD = { w: 150, h: 56, radius: 14, sign: 54 };
+const SCALE = 2;                       // 300 x 112 pixels: this card changes often, and pixel memory is every app's
+const GRAPHITE = [28, 28, 30, 235], RED = [226, 0, 26, 255], WHITE = [255, 255, 255, 255];
+
+/** The Vehicle2 statusCarSpeed2 field in km/h, or null. */
+function speedKmh(data) {
+    let raw = data && data.speedVehicleCentreOfGravity;
+    if (raw && typeof raw === 'object') raw = raw.value;
+    if (raw === undefined || raw === null || raw === '') return null;
+    const n = Number(raw);
+    return isFinite(n) && n >= 0 && n < SPEED_INVALID ? n * SPEED_FACTOR : null;
+}
+
+/** What the card shows. Rounded as Bier Cockpit rounds; over: the shown speed above the limit. */
+function limitValue(limit, speed) {
+    const shown = typeof speed === 'number' && isFinite(speed) ? (speed < 0.8 ? 0 : Math.round(speed)) : null;
+    return { kmh: limit, speed: shown, over: shown !== null && shown > limit };
+}
+
+/** RGBA pixels, (part.w x SCALE) by (part.h x SCALE). */
+function drawLimit(part, value) {
+    const cv = new ScaledCanvas(part.w, part.h, SCALE);
+    cv.clear();
+    const { w, h } = part, mid = h / 2, cx = CARD.sign / 2 + 1, r = CARD.sign / 2 - 3;
+    const style = { align: 'center', font: 'bold', literal: true };
+    cv.roundRect(1, 1, w - 2, h - 2, CARD.radius, GRAPHITE);
+    cv.arc(cx, mid, 0, r, 0, 360, RED);                          // the sign: a red rim round a white disc
+    cv.arc(cx, mid, 0, r * 0.76, 0, 360, WHITE);
+    const digits = String(value.kmh), size = digits.length > 2 ? 18 : 23;
+    cv.text(digits, cx, mid + size * 0.36, size, [17, 17, 17, 255], style);
+    const room = (CARD.sign + w) / 2 + 1;
+    const color = value.over ? RED : WHITE;
+    cv.text(value.speed === null ? '--' : String(value.speed), room, mid + 7, 34, color, style);
+    cv.text(value.demo ? 'demo km/u' : 'km/u', room, h - 7, 11, value.over ? RED : [160, 163, 170, 255], style);
+    const pixels = cv.canvas.d;
+    return Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+}
+
+module.exports = { speedKmh, limitValue, drawLimit, CARD, SCALE };

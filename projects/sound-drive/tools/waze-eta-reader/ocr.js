@@ -422,24 +422,34 @@ const WAZE_DOCK = [
     '001110110110','101110010110','011111001101','101111111100','010001111000','000000000000','001001100100','000110011000',
 ].join('');
 
+// the same icon as this car's iPhone draws it (frames in test/waze-eta-reader); its dock rows are 73 apart
+const WAZE_DOCK_CAR = [
+    '000001111000', '000111111100', '001111111110', '001111111110', '001111111110', '011100111011', '011110111011', '011111111111',
+    '011111111111', '011110111011', '011110110111', '111111000110', '111111111110', '011111111110', '000001111100', '000001110000',
+].join('');
+
 function hasWazeDock(frame, width, height) {
     if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return false;
-    return [0, 61, 122].some(offset => {
+    return [0, 61, 73, 122, 146].some(offset => {
         const glyphs = line(frame, width, height, [22, 149 + offset, 67, 205 + offset], 172);
         return glyphs.length === 1 && glyphs[0].height >= height * 0.050 && glyphs[0].height <= height * 0.077 &&
-            glyphs[0].aspect >= 0.83 && glyphs[0].aspect <= 1.16 && shapeCost(glyphs[0], WAZE_DOCK) <= 0.16;
+            glyphs[0].aspect >= 0.83 && glyphs[0].aspect <= 1.16 &&
+            Math.min(shapeCost(glyphs[0], WAZE_DOCK), shapeCost(glyphs[0], WAZE_DOCK_CAR)) <= 0.16;
     });
 }
 
-// Calibrated for the metric 8:3 CarPlay layouts. The red rim and light disc
+// Calibrated for the metric 8:3 CarPlay layouts. The coloured rim and light disc
 // disambiguate the sign from the actual speed in the adjacent dark dial.
+// This car's iPhone (frames in test/waze-eta-reader): the sign's rim is purple-blue, about 115,115,254; the upstream
+// frames' rim is red. Either is a rim.
 function readSpeedLimit(frame, width, height, templates, layout) {
     if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return null;
-    const origin = { dashboard: [793, 49], fullscreen: [1202, 42] }[layout];
+    const origin = { dashboard: [695, 59], fullscreen: [1185, 52] }[layout];
     if (!origin) return null;
     const sx = width / 1280, sy = height / 480;
     const pixel = (x, y) => (Math.round(y * sy) * width + Math.round(x * sx)) * 4;
     const red = (i) => frame[i] >= 165 && frame[i] - frame[i + 1] >= 42 && frame[i] - frame[i + 2] >= 35;
+    const purple = (i) => frame[i + 2] >= 190 && frame[i + 2] - frame[i] >= 70 && frame[i + 2] - frame[i + 1] >= 70;
     const white = (i) => Math.min(frame[i], frame[i + 1], frame[i + 2]) >= 170;
     const rings = [];
     for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
@@ -448,7 +458,7 @@ function readSpeedLimit(frame, width, height, templates, layout) {
             let rim = 0, disc = 0;
             for (let a = 0; a < 16; a++) {
                 const angle = a * Math.PI / 8, u = Math.cos(angle) * radius, v = Math.sin(angle) * radius;
-                rim += +red(pixel(x + u, y + v));
+                rim += +(red(pixel(x + u, y + v)) || purple(pixel(x + u, y + v)));
                 disc += +white(pixel(x + u * 0.66, y + v * 0.66));
             }
             if (rim >= 13 && disc >= 12) rings.push({ x, y, radius, rank: rim * 3 + disc - Math.hypot(dx, dy) * 0.35 });

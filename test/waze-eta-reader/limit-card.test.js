@@ -1,0 +1,48 @@
+'use strict';
+// Bier Route's speed card: Waze's limit with the car's own speed beside it, red above the limit.
+// From the repo root: node test/waze-eta-reader/limit-card.test.js
+const assert = require('assert');
+const Module = require('module');
+const path = require('path');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (req, ...rest) {
+    if (req.indexOf('./kit/') === 0) req = path.join(__dirname, '../../projects/sound-drive/kit/runtime', req.slice(6));
+    return resolve.call(this, req, ...rest);
+};
+const { speedKmh, limitValue, drawLimit, CARD, SCALE } = require('../../projects/sound-drive/apps/waze_eta_ro/limit_card');
+
+// the same signal and factor as Bier Cockpit (app.json config.scaling.speed there)
+const cockpit = require('../../projects/cockpit-plus/apps/id7_cockpit_plus/app.json').config.scaling.speed;
+assert.strictEqual(speedKmh({ speedVehicleCentreOfGravity: 3200 }), 3200 * cockpit.factor + cockpit.offset);
+assert.strictEqual(speedKmh({ speedVehicleCentreOfGravity: { value: '3200' } }), 50);
+assert.strictEqual(speedKmh({ speedVehicleCentreOfGravity: cockpit.invalid }), null);
+assert.strictEqual(speedKmh({}), null);
+console.log('ok   the speed comes out as in Bier Cockpit');
+
+assert.deepStrictEqual(limitValue(50, 49.6), { kmh: 50, speed: 50, over: false }, 'at the limit: not red');
+assert.deepStrictEqual(limitValue(50, 50.6), { kmh: 50, speed: 51, over: true }, 'one above: red');
+assert.deepStrictEqual(limitValue(30, 0.4), { kmh: 30, speed: 0, over: false });
+assert.deepStrictEqual(limitValue(70, null), { kmh: 70, speed: null, over: false }, 'no speed known');
+console.log('ok   red from 1 km/h above the limit as shown');
+
+const part = { w: CARD.w, h: CARD.h };
+const count = (px, test, fromX) => {
+    let n = 0;
+    for (let y = 0; y < part.h * SCALE; y++) for (let x = fromX * SCALE; x < part.w * SCALE; x++) {
+        const i = (y * part.w * SCALE + x) * 4;
+        if (px[i + 3] > 200 && test(px[i], px[i + 1], px[i + 2])) n++;
+    }
+    return n;
+};
+const red = (r, g, b) => r > 190 && g < 90 && b < 90, white = (r, g, b) => r > 220 && g > 220 && b > 220;
+const beside = CARD.sign + 6;
+const under = drawLimit(part, limitValue(50, 43)), over = drawLimit(part, limitValue(50, 57));
+assert.strictEqual(under.length, part.w * part.h * SCALE * SCALE * 4);
+assert.ok(count(under, white, beside) > 100 && count(under, red, beside) === 0, 'under: the speed in white');
+assert.ok(count(over, red, beside) > 100, 'over: the speed in red');
+assert.ok(count(under, red, 0) > 100, 'the sign has its red rim');
+console.log('ok   the sign with the speed beside it, red when over');
+if (process.argv[2]) {   // node ... limit-card.test.js <folder>: pictures of both
+    require('fs').writeFileSync(path.join(process.argv[2], 'limit-under.rgba'), under);
+    require('fs').writeFileSync(path.join(process.argv[2], 'limit-over.rgba'), over);
+}

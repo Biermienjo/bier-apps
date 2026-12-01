@@ -95,8 +95,13 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
   (`01:33 arrival` x 131-312, y 393-417; `7 min · 4,3 km` x 130-288, y 433-454).
 - Waze must be visible on the CarPlay screen. Over CarPlay Waze sends the car only its ETA
   (`ProjectedModeGuiding.waypoints`), no turns: maneuvers can only be read from the screen.
-- Lane guidance (`readLanes`) and the speed-limit sign (`readSpeedLimit`) still use upstream's positions and are not
-  calibrated for this car (no frame yet; Waze's limit sign here has a purple rim, not red).
+- Speed-limit sign: purple-blue rim (about 115,115,254), centre at 695,59 split / 1185,52 full screen; the Waze icon in
+  the dock has its own shape here (`WAZE_DOCK_CAR`, needed before a limit is read). Calibrated on the two kept frames,
+  both showing 30; other numbers and the car itself not yet tried. Bier Route 0.5.0 (`limit_card.js`) shows the limit
+  with the car's own speed beside it, red above the limit (Nathan's choice, 1 Dec 2026; no margin). Tests:
+  `node test/waze-eta-reader/{frames,limit-card,limit-app}.test.js`. The later limit checks in upstream's
+  `test_waze_eta_ro.js` use its old positions (it already stops at line 49).
+- Lane guidance (`readLanes`) still uses upstream's positions and is not calibrated for this car.
 
 ## Frame collector (calibrating the Waze reader)
 
@@ -186,8 +191,7 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   red rim) with the true speed in red and "km/u, te snel"; under the limit only the sign. Show red only some km/h over
   the limit (margin: Nathan picks later).
   - Waze alerts (police, accident, jam, hazard) with their distance. Nothing reads them yet.
-  - Speed limit with a warning above it. `readSpeedLimit` (reader command `limit`) looks for a red rim and upstream's
-    positions (this car's sign has a purple rim); Bier Route does not ask for it or draw it yet.
+  - Speed limit with the true speed beside it: done in 0.5.0 (see the CarPlay layouts above), to try on the car.
   - Lane guidance: `readLanes` and `drawLanes` exist (fullscreen layout only), not calibrated for this car.
   - Arrival time from `ProjectedModeGuiding.waypoints` when the screen cannot be read (the item above).
 - [ ] **Test the frame collector** (Bier Route 0.4.0 and its reader). Best two separate rides, fetching the frames after

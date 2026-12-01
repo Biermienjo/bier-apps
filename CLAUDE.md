@@ -222,6 +222,15 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   - Speed limit with the true speed beside it: done in 0.5.0 (see the CarPlay layouts above), to try on the car.
   - Lane guidance: `readLanes` and `drawLanes` exist (fullscreen layout only), not calibrated for this car.
   - Arrival time from `ProjectedModeGuiding.waypoints` when the screen cannot be read (the item above).
+- [ ] **Frames still wanted for the reader** (research 1 Dec 2026, Waze help pages; no source shows the CarPlay cards):
+  alerts Waze users can report: police (visible, hidden, other side, mobile camera), accident (minor, major), traffic
+  jam (moderate, heavy, standstill), hazard on the road (construction, car on shoulder, broken traffic light, pothole,
+  object, blocked lane left / centre / right), on the shoulder, bad weather (slippery, flood, fog, ice), closure, map
+  issue, roadside help; cameras (speed, red light, speed + red light, stop sign, mobile). Seen so far: speed camera,
+  average speed check, and a "Still there / Not there" card (blue icon, "In 360 m"). Not seen: all the others, any
+  alert in split screen. Limits seen: 30, 50, 70, 90, 120; wanted: 20, 40, 60, 80, 100, 130, no sign. Turns seen: left,
+  right, roundabout exit 1, fork left / right, straight, an unknown icon; wanted: roundabout exit 2+, U-turn, exits,
+  "then" rows, arrival. Waze keeps no variable limits (it stores the regular one).
 - [ ] **Test the frame collector** (Bier Route 0.4.0 and its reader). Best two separate rides, fetching the frames after
   each (only about 22 minutes are kept): one with Waze full screen (lanes are only read there), one split screen. Change
   the layout parked. Switch "Keep screen frames this drive" on (it goes off when the car is no longer ready), have a

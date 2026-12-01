@@ -50,3 +50,17 @@ if (process.argv[2]) {   // node ... limit-card.test.js <folder>: pictures of bo
     require('fs').writeFileSync(path.join(process.argv[2], 'limit-under.rgba'), under);
     require('fs').writeFileSync(path.join(process.argv[2], 'limit-over.rgba'), over);
 }
+
+// 0.7.3: on the cluster the card stands upright: your speed above the limit
+{
+    const up = { w: speedCardV().w, h: speedCardV().h, vertical: true };
+    function speedCardV() { return require('../../projects/sound-drive/apps/waze_eta_ro/limit_card').CARD_V; }
+    const rows = (px, test, from, to) => { let n = 0; for (let y = from * SCALE; y < to * SCALE; y++) for (let x = 0; x < up.w * SCALE; x++) { const i = (y * up.w * SCALE + x) * 4; if (px[i + 3] > 200 && test(px[i], px[i + 1], px[i + 2])) n++; } return n; };
+    const over = drawLimit(up, limitValue(50, 57)), under = drawLimit(up, limitValue(50, 43)), none = drawLimit(up, limitValue(null, 57));
+    assert.strictEqual(over.length, up.w * up.h * SCALE * SCALE * 4);
+    assert.ok(rows(over, red, 12, 80) > 100 && rows(over, red, 82, up.h) > 100, 'over: the speed on top in red, the sign\'s rim under it');
+    assert.ok(rows(under, white, 12, 62) > 100 && rows(under, red, 0, 80) === 0 && rows(under, red, 82, up.h) > 100, 'under: the speed on top in white');
+    assert.ok(rows(none, white, 12, 62) > 100 && rows(none, red, 82, up.h) === 0, 'no limit: the speed, an empty ring');
+    assert.ok(up.h > up.w, 'upright');
+    console.log('ok   the cluster card stands upright: your speed above the limit');
+}

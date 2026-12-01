@@ -8,6 +8,8 @@ const { ScaledCanvas } = require('./kit/canvas');
 
 const SPEED_FACTOR = 0.015625, SPEED_INVALID = 65535;
 const CARD = { w: 150, h: 56, radius: 14, sign: 54 };
+// 0.7.3: the cluster's card stands upright: your speed on top, Waze's limit under it
+const CARD_V = { w: 100, h: 150, radius: 16 };
 const SCALE = 2;                       // 300 x 112 pixels: this card changes often, and pixel memory is every app's
 const GRAPHITE = [28, 28, 30, 235], EMPTY = [96, 99, 106, 255], RED = [226, 0, 26, 255], WHITE = [255, 255, 255, 255];
 
@@ -26,10 +28,33 @@ function limitValue(limit, speed) {
     return { kmh: limit, speed: shown, over: shown !== null && limit !== null && shown > limit };
 }
 
-/** RGBA pixels, (part.w x SCALE) by (part.h x SCALE). */
+/** The upright card: the speed above the sign, centred. */
+function drawUpright(cv, part, value) {
+    const { w, h } = part, cx = w / 2, style = { align: 'center', font: 'bold', literal: true };
+    cv.roundRect(1, 1, w - 2, h - 2, CARD_V.radius, GRAPHITE);
+    const color = value.over ? RED : WHITE, speed = value.speed === null ? '--' : String(value.speed);
+    cv.text(speed, cx, 54, speed.length > 2 ? 38 : 44, color, style);
+    cv.text(value.demo ? 'demo km/u' : 'km/u', cx, 72, 12, value.over ? RED : [160, 163, 170, 255], style);
+    const cy = 111, r = 29;
+    if (value.kmh === null) {
+        cv.arc(cx, cy, r * 0.76, r, 0, 360, EMPTY);
+    } else {
+        cv.arc(cx, cy, 0, r, 0, 360, RED);
+        cv.arc(cx, cy, 0, r * 0.76, 0, 360, WHITE);
+        const digits = String(value.kmh), size = digits.length > 2 ? 19 : 25;
+        cv.text(digits, cx, cy + size * 0.36, size, [17, 17, 17, 255], style);
+    }
+}
+
+/** RGBA pixels, (part.w x SCALE) by (part.h x SCALE). part.vertical: the upright card of the cluster. */
 function drawLimit(part, value) {
     const cv = new ScaledCanvas(part.w, part.h, SCALE);
     cv.clear();
+    if (part.vertical) {
+        drawUpright(cv, part, value);
+        const px = cv.canvas.d;
+        return Buffer.from(px.buffer, px.byteOffset, px.byteLength);
+    }
     const { w, h } = part, mid = h / 2, cx = CARD.sign / 2 + 1, r = CARD.sign / 2 - 3;
     const style = { align: 'center', font: 'bold', literal: true };
     cv.roundRect(1, 1, w - 2, h - 2, CARD.radius, GRAPHITE);
@@ -49,4 +74,4 @@ function drawLimit(part, value) {
     return Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
 }
 
-module.exports = { speedKmh, limitValue, drawLimit, CARD, SCALE };
+module.exports = { speedKmh, limitValue, drawLimit, CARD, CARD_V, SCALE };

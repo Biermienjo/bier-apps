@@ -31,7 +31,7 @@ const PARTS = [
     // 0.7.0: Waze's alert cards (speed camera, ...) with their distance
     { row: 'WE_AH', enabled: 'alertHud', keys: ['alertHudX', 'alertHudY', 'alertHudSize'], base: [415, 240], target: 'hud', w: 150, h: 44, alert: true },
     { row: 'WE_AC', enabled: 'alertCluster', keys: ['alertClusterX', 'alertClusterY', 'alertClusterSize'], base: [544, 190], target: 'panel', w: 190, h: 56, alert: true },
-    { row: 'WE_LC', enabled: 'limitCluster', keys: ['limitClusterX', 'limitClusterY', 'limitClusterSize'], base: [200, 330], target: 'panel', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
+    { row: 'WE_LC', enabled: 'limitCluster', keys: ['limitClusterX', 'limitClusterY', 'limitClusterSize'], base: [200, 330], target: 'panel', w: speedCard.CARD_V.w, h: speedCard.CARD_V.h, limit: true, vertical: true },
 ];
 const STATUS = {
     idle: ['Waiting for reader', 'Asteapta cititorul'], hidden: ['Waiting for CarPlay', 'Asteapta ecranul CarPlay'],

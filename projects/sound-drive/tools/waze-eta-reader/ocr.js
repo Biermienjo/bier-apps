@@ -3,12 +3,12 @@
 const WIDTH = 12, HEIGHT = 16;
 const GLYPHS = '0123456789:,.·ETAarrivalhdminokms';
 const AREAS = {
-    dashboard: [[300, 421, 665, 458]],
-    fullscreen: [[102, 400, 282, 428], [102, 433, 278, 460]],
+    dashboard: [[284, 414, 680, 452]],
+    fullscreen: [[120, 386, 330, 423], [120, 427, 310, 460]],
 };
 const TURNS = {
-    dashboard: [[899, 34, 954, 94], [956, 40, 1135, 87]],
-    fullscreen: [[108, 24, 164, 79], [167, 30, 326, 76]],
+    dashboard: [[826, 74, 886, 130], [892, 76, 1080, 126]],
+    fullscreen: [[128, 30, 194, 94], [200, 40, 330, 84]],
 };
 const LEFT = ['001000000000', '011000000000', '111111100000', '111111111000',
     '011000011100', '001000001100', '000000000110', '000000000010', '000000000011',
@@ -235,11 +235,49 @@ function readTurnDistance(frame, width, height, rect, threshold, templates) {
     return null;
 }
 
+function wholeGlyph(frame, width, height, rect, threshold) {
+    const [left, top, right, bottom] = rect.map((n, i) => Math.round(n * (i % 2 ? height / 480 : width / 1280)));
+    const w = right - left, h = bottom - top, mask = new Uint8Array(w * h);
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = ((top + y) * width + left + x) * 4;
+        const lo = Math.min(frame[i], frame[i + 1], frame[i + 2]), hi = Math.max(frame[i], frame[i + 1], frame[i + 2]);
+        if (lo >= threshold && hi - lo <= 50) {
+            mask[y * w + x] = 1; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+        }
+    }
+    if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+    const get = (x, y) => x >= 0 && x < w && y >= 0 && y < h ? mask[y * w + x] : 0;
+    return { start: x0, end: x1, top: y0, height: y1 - y0, aspect: (x1 - x0) / (y1 - y0), pixels: normalize(get, x0, y0, x1, y1) };
+}
+
+// The dashboard's turn card moves up when Waze shows a "then" row: find its distance row.
+function cardAreas(frame, width, height) {
+    const sx = width / 1280, sy = height / 480;
+    let top = -1;
+    for (let y = 20; y < 160; y++) {
+        let n = 0;
+        for (let x = 892; x < 1080; x += 2) {
+            const i = (Math.round(y * sy) * width + Math.round(x * sx)) * 4;
+            if (Math.min(frame[i], frame[i + 1], frame[i + 2]) >= 187) n++;
+        }
+        if (n >= 2) { if (top < 0) top = y; continue; }
+        if (top >= 0 && y - top >= 15) {
+            const mid = (top + y) / 2;
+            return [[826, mid - 28, 886, mid + 28], [892, top - 10, 1080, y + 10]];
+        }
+        top = -1;
+    }
+    return null;
+}
+
 function roundabout(frame, width, height, rect, templates) {
     for (const threshold of [135, 105, 165]) {
         const icons = line(frame, width, height, rect, threshold);
-        if (icons.length !== 1) continue;
-        const icon = icons[0], span = icon.end - icon.start;
+        if (!icons.length || icons.length > 3) continue;
+        const icon = icons.length === 1 ? icons[0] : wholeGlyph(frame, width, height, rect, threshold);
+        if (!icon) continue;
+        const span = icon.end - icon.start;
         if (icon.height < height * 0.055 || icon.aspect < 0.78 || icon.aspect > 1.24) continue;
         const radial = (angle, radius) => {
             const x = Math.floor(WIDTH * (0.5 + radius * Math.cos(angle)));
@@ -252,7 +290,7 @@ function roundabout(frame, width, height, rect, templates) {
             if (Math.max(radial(angle, 0.40), radial(angle, 0.46)) >= 0.5) rim++;
             if (i % 6 === 3 && radial(angle, 0.61) >= 0.5) corners++;
         }
-        if (rim < 19 || corners > 1) continue;
+        if (rim < (icons.length === 1 ? 19 : 10) || corners > 1) continue;
         const digitRect = [
             rect[0] + (icon.start + span * 0.26) * 1280 / width,
             rect[1] + (icon.top + icon.height * 0.20) * 480 / height,
@@ -267,6 +305,7 @@ function roundabout(frame, width, height, rect, templates) {
             if (result && result.cost <= 0.22) readings.add(Number(result.text));
         }
         if (readings.size === 1) return [...readings][0];
+        if (icons.length !== 1) continue;
         return 0;
     }
     return null;
@@ -349,7 +388,7 @@ function readLanes(frame, width, height, layout) {
 
 
 function readTurn(frame, width, height, templates, layout) {
-    const areas = TURNS[layout];
+    const areas = (layout === 'dashboard' && cardAreas(frame, width, height)) || TURNS[layout];
     if (!areas || frame.length !== width * height * 4) return null;
     const exit = roundabout(frame, width, height, areas[0], templates);
     if (exit === 0) return null;

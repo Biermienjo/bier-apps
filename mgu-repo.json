@@ -62,6 +62,16 @@
       }
     },
     {
+      "id": "robertn_waze_cluster",
+      "kind": "app",
+      "title": "Bier Map",
+      "path": "projects/maps-on-cluster/apps/robertn_waze_cluster",
+      "build": "unit",
+      "requires": {"waze-on-cluster": "0.14.16"},
+      "uninstallable": true,
+      "mguHmi": ["ID7"]
+    },
+    {
       "id": "id7_cockpit_plus",
       "kind": "app",
       "path": "projects/cockpit-plus/apps/id7_cockpit_plus",

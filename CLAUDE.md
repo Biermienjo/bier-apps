@@ -6,6 +6,16 @@ Nathan's MGU Store source for his BMW G20 330e (plug-in hybrid), iDrive 7 (MGU/I
 wireless CarPlay on an iPhone. Nathan writes in Dutch: answer in Dutch, short and concrete, one clear way forward
 rather than a list of options. Code, comments and commit messages stay in English.
 
+## Names
+
+Shown names are one family; ids, folders and logs keep the old ones: Bier Cockpit (`id7_cockpit_plus`), Bier Map
+(`robertn_waze_cluster`), Bier Route (`waze_eta_ro`), Bier Heat (`scaune_calde_ro`), Bier View (`amn_sideview`).
+Below, the old names still mean these apps.
+
+App ideas Nathan liked (not started; car signals not checked): Bier Trip (electric vs petrol km and cost per ride),
+Bier Charge (charging screen), Bier Winter (seat and wheel heating by temperature), Bier Park (one-tap camera on the
+cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code).
+
 ## What is in here
 
 | Path | What | Upstream |
@@ -15,6 +25,7 @@ rather than a list of options. Code, comments and commit messages stay in Englis
 | `projects/sound-drive/tools/waze-eta-reader` | Waze CarPlay Reader: captures the CarPlay screen and reads it (`ocr.js`) | metil31/idrive-apps |
 | `projects/sound-drive/apps/scaune_calde_ro` | Seat Comfort: seat heating at a cold start | metil31/idrive-apps |
 | `projects/side-view/` | Side View (`amn_sideview`) and its camera tool `amn-sideview-cam` (C++, binary committed) | M850i-amn/idrive7-apps, see `projects/side-view/UPSTREAM.md` |
+| `projects/maps-on-cluster/` | Bier Map (`robertn_waze_cluster`), the app only | robertnisipeanu/idrive-apps, see `projects/maps-on-cluster/UPSTREAM.md` |
 | `test/side-view/` | Side View's logic with a stand-in camera unit and tool | ours |
 | `projects/sound-drive/kit/` | metil31's build kit for the sound-drive apps | metil31/idrive-apps |
 | `test/waze-eta-reader/` | Frames captured on the car and a test that reads them | ours |

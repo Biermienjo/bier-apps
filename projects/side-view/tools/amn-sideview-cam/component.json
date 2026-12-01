@@ -1,10 +1,10 @@
 {
   "id": "amn-sideview-cam",
   "kind": "tool",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "GPL-3.0-or-later",
-  "title": "Side View camera",
-  "description": "For the app Side View: the left or right camera on the instrument cluster while you signal, drawn over Waze and Cockpit+. Receives the camera unit's video (the stream Drive Recorder and the parking cameras use), decodes it on the GPU and draws it in the cluster's centre through Cluster renderer; nothing shows unless Side View asks the camera for a side. The program is Robert Nisipeanu's waze-on-cluster (GPL-3.0-or-later), with Side View's settings and one addition: a night look (black and white, bright highlights) the app switches on and off.",
+  "title": "Bier View Camera",
+  "description": "For the app Bier View: the left or right camera on the instrument cluster while you signal, drawn over Waze and Bier Cockpit. Receives the camera unit's video (the stream Drive Recorder and the parking cameras use), decodes it on the GPU and draws it in the cluster's centre through Cluster renderer; nothing shows unless Bier View asks the camera for a side. The program is Robert Nisipeanu's waze-on-cluster (GPL-3.0-or-later), with Bier View's settings and one addition: a night look (black and white, bright highlights) the app switches on and off.",
   "requires": {
     "mgu-deploy": "0.7.0",
     "cluster-render": "0.5.3"

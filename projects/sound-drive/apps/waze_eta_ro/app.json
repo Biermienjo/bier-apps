@@ -1,8 +1,8 @@
 {
   "id": "waze_eta_ro",
-  "title": "Waze ETA iOS",
+  "title": "Bier Route",
   "description": "Waze arrival time and maneuvers on the HUD and cluster.",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",
@@ -22,7 +22,7 @@
       "name": "MAIN",
       "kind": "menu",
       "settings": true,
-      "title": "Waze ETA iOS",
+      "title": "Bier Route",
       "items": [
         ["dropdown", "APP_LANGUAGE", "Language", ["English", "Romana"]],
         ["text", "WE_STATUS", "Status"],

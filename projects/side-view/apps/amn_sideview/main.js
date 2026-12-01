@@ -40,7 +40,7 @@ const G = require('./kit/gauges');
 const fonts = require('./kit/fonts');
 const pack = require('./kit/pack');
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const W = 1600, H = 520;
 const LIGHT = ['de.bmw.infotainment.vehicle.Vehicle2', '1', 'statusLightStatus'];
 const BODY_LIGHT = ['de.bmw.body.Light', '1', ['StatusFunctionsIndicators', 'StatusFunctionsIndicators2']];
@@ -427,7 +427,7 @@ mgu.run({
                 guard('slider', (phase, x) => resize(camrect.widthAt((x - slider.x) / slider.w))));
             ctx.loop('MAIN', 6, guard('draw', async () => {
                 const now = Date.now(), cv = ctx.canvas(W, H), Ar = FS.area(cv), fullH = H + (cv.extra || 0);
-                if (cv.chrome) G.frame(cv, ctx.theme(), ['Side View'], 0, []);
+                if (cv.chrome) G.frame(cv, ctx.theme(), ['Bier View'], 0, []);
                 cv.fillRect(0, 0, W, fullH, C.bg);
                 rail(cv, Ar);
                 const x0 = Ar.x + 128;

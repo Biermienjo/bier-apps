@@ -1,0 +1,78 @@
+# bier-apps — working notes for Claude Code
+
+@AGENTS.md
+
+Nathan's MGU Store source for his BMW G20 330e (plug-in hybrid), iDrive 7 (MGU/ID7), KOMBI4 cluster (1920 x 720), HUD,
+wireless CarPlay on an iPhone. Nathan writes in Dutch: answer in Dutch, short and concrete, one clear way forward
+rather than a list of options. Code, comments and commit messages stay in English.
+
+## What is in here
+
+| Path | What | Upstream |
+| --- | --- | --- |
+| `projects/cockpit-plus/` | Cockpit+ app (`id7_cockpit_plus`) and its tool `cockpit-fullview` | Hyperionism/idrive7-cockpit-plus, see `projects/cockpit-plus/UPSTREAM.md` |
+| `projects/sound-drive/apps/waze_eta_ro` | Waze ETA iOS: arrival and maneuvers on the cluster and HUD | metil31/idrive-apps, branch mgu-romania |
+| `projects/sound-drive/tools/waze-eta-reader` | Waze CarPlay Reader: captures the CarPlay screen and reads it (`ocr.js`) | metil31/idrive-apps |
+| `projects/sound-drive/apps/scaune_calde_ro` | Seat Comfort: seat heating at a cold start | metil31/idrive-apps |
+| `projects/sound-drive/kit/` | metil31's build kit for the sound-drive apps | metil31/idrive-apps |
+| `test/waze-eta-reader/` | Frames captured on the car and a test that reads them | ours |
+
+`mgu-repo.json` at the root is what the MGU Store reads. Every app or tool the Store should offer must be listed there;
+`projects/sound-drive/mgu-repo.json` is upstream's and is not read.
+
+## How the MGU Store uses this repo
+
+- The car adds this repo as a source: `Biermienjo/bier-apps`, branch `main`. Work on `main`.
+- On a branch source the Store builds each app on the car with the `build` entry in `mgu-repo.json` (cwd = repo root),
+  fetching only the app's folder plus its `build.shared` paths. Keep `shared` complete when an app needs more files.
+- An update is offered only when the version goes up: raise `version` in the app's `app.json` or the tool's
+  `component.json` with every change that should reach the car. Raise an app's `requires` when it needs a newer tool.
+- The Store updates an installed component only from the source it came from. Nathan removed the metil31 and
+  Hyperionism sources so this repo took the apps over by title.
+- Cockpit+ needs cluster-render 2.9.8 and waze-on-cluster 2.9.4 from Hyperionism's releases. They are installed on the
+  car and are not built here.
+
+## Building and testing here
+
+- Waze ETA iOS / Seat Comfort: `cd projects/sound-drive && python3 kit/tools/build.py <app_id> --preview-only`
+  (the real build needs BMW's oap-sdk, which only exists on the car).
+- Cockpit+: from the repo root,
+  `python3 projects/cockpit-plus/vendor/cauliflowermossgrape-idrive7-apps/kit/tools/build.py --app-root projects/cockpit-plus --language en --omit-sdk id7_cockpit_plus`
+  builds the full package into `projects/cockpit-plus/dist/` (do not commit `dist/`).
+- Reader OCR: `node test/waze-eta-reader/frames.test.js` must print `ok` for every frame. Run it after any change to
+  `ocr.js`. The frames are raw 1920 x 720 RGBA from the car's centre screen, gzipped.
+
+## The car's CarPlay layouts (1280 x 480 reference coordinates in `ocr.js`)
+
+- Split screen (CarPlay dashboard): ETA row `01:19 ETA 7 min 5 km` at x 300-594, y 423-442; turn card top right with
+  the icon at x 835-874, y 82-121 and the distance at x 903-1016, y 89-114. A "then" row moves the card up; `cardAreas()`
+  finds the distance row instead of using fixed boxes. Roundabout icons are gradient rings with gaps (`wholeGlyph()`).
+- Full screen: turn card top left (arrow x 139-181, y 38-86; distance x 209-296, y 49-75); ETA card bottom left
+  (`01:33 arrival` x 131-312, y 393-417; `7 min · 4,3 km` x 130-288, y 433-454).
+- Waze must be visible on the CarPlay screen. Over CarPlay Waze sends the car only its ETA
+  (`ProjectedModeGuiding.waypoints`), no turns: maneuvers can only be read from the screen.
+- Lane guidance (`readLanes`) and the speed-limit sign (`readSpeedLimit`) still use upstream's positions and are not
+  calibrated for this car (no frame yet; Waze's limit sign here has a purple rim, not red).
+
+## Working on the car
+
+Nathan has root on the head unit through the **Phone Terminal** app (NamelsMissing/mgu-apps, with its tool Phone
+Terminal Bridge): New session, scan the QR code, type commands in the phone browser. Commands time out after 15 s, so
+never `find /`. Useful paths:
+
+- Store-installed apps: `/var/opt/public/oap/oap_<uid>/source/` (Cockpit+ is `oap_12237`)
+- Tools: `/var/opt/<tool-id>/current/` (e.g. `/var/opt/waze-eta-reader/current/ocr.js`), services `systemctl restart <id>`
+- waze-on-cluster: `/var/opt/waze-on-cluster/features.conf` has `always_packed = 1` and `hosted_vpp_scale = 1`;
+  its log is `/var/opt/waze-on-cluster/log/waze-on-cluster.log` (`grep -i packed` shows whether packing is used)
+- Capture the centre screen: see the comment at the top of `test/waze-eta-reader/frames.test.js`
+
+Patching files on the car is for trying things out; the lasting fix goes in this repo with a version bump.
+
+## Open items
+
+- Check on the car that Cockpit+ 0.9.22 builds and that the waze-on-cluster log no longer says
+  "not a multiple of 4" in FullView.
+- Waze ETA iOS: show Waze's ETA from `ProjectedModeGuiding.waypoints` when the screen cannot be read (needs that
+  interface added to the app's `signals` in `app.json`; see arefahmad/idrive7-apps `apps/aref_eta` for the fields).
+- Calibrate lane guidance and the "then" layout once frames of them exist.
+- Side View (M850i-amn) works but its camera is drawn under Cockpit+'s widgets; an issue for M850i-amn was drafted.

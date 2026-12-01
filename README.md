@@ -1,7 +1,7 @@
 # bier-apps
 
-Nathan's MGU Store source for a BMW with iDrive 7 (MGU/ID7): Cockpit+ and Waze ETA iOS, each with the fixes this
-car needs.
+Nathan's MGU Store source for a BMW with iDrive 7 (MGU/ID7): Cockpit+, Waze ETA iOS and Seat Comfort, with the
+fixes this car needs.
 
 ## Install
 
@@ -16,6 +16,7 @@ car needs.
 | **Waze ETA iOS** | 0.3.12 | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | Cluster overlays anywhere on the 1920 x 720 panel, sizes up to 200 % |
 | **Waze CarPlay Reader** (tool) | 0.3.4 | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it |
 | **Cockpit+ FullView Companion** (tool) | 1.0.0 | Hyperionism | unchanged |
+| **Seat Comfort** | 0.1.2 | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | unchanged: front-seat heating at a cold start below a set outside temperature |
 
 Cockpit+ also needs cluster-render 2.9.8 and waze-on-cluster 2.9.4 from Hyperionism's releases; they are not built
 here. Waze ETA iOS needs Waze visible on the CarPlay screen (split screen or full screen): Waze sends turns to the car

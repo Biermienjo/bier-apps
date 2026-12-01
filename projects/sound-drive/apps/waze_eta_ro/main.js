@@ -16,7 +16,7 @@ const TEXTURE_SCALE = 3, GLASS_SCALE = 4;
 const CARD_FILL = [52, 52, 52, 232];
 const ETA_CARD = { margin: 7, top: 9, faceHeight: 34, radius: 11, shadowX: 1, shadowY: -1, spread: 6, shadowAlpha: 62 };
 const TURN_CARD = { margin: 12, top: 11, faceHeight: 38, radius: 13, shadowX: 3, shadowY: -2, spread: 9, shadowAlpha: 52 };
-const SIZE = [70, 80, 90, 100, 110, 120, 130];
+const SIZE = [70, 80, 90, 100, 110, 120, 130, 145, 160, 180, 200];   // the HUD's slider stops at 130 %, the cluster's goes on
 const HUD = { x: 0, y: 0, w: 800, h: 480 };
 const PARTS = [
     { row: 'WE', enabled: 'hud', keys: ['x', 'y', 'size'], base: [220, 270], target: 'hud', w: 230, h: 46 },
@@ -83,6 +83,11 @@ function bounds(settings, part, axis) {
     const area = part.target === 'hud' ? HUD : CENTER;
     const extent = axis === 0 ? area.w : area.h, size = axis === 0 ? part.w : part.h;
     const margin = Math.ceil(size * SIZE[stepOf(settings, part)] / 200);
+    // the cluster's parts reach the whole 1920 x 720 panel: a full-view map runs above and below the centre area
+    if (part.target === 'panel') {
+        const origin = axis === 0 ? ORIGIN.x : ORIGIN.y, full = axis === 0 ? PANEL.w : PANEL.h;
+        return [margin - origin, full - origin - margin];
+    }
     return [margin, extent - margin];
 }
 

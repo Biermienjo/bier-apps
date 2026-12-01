@@ -126,6 +126,11 @@ Cockpit (61 settings; its screens are HMI menus today), then Bier Map (an upstre
 kit). Bier Cockpit 0.11.0 moves each readout on its own (`element_offsets.js`); test:
 `node test/cockpit/element-offsets.test.js`.
 
+Bier Heat on this car: it loads and touch works (1 Dec), but nothing switched on at 5.5 C. Likely: its command path is
+for BDC_G05 and seats without their own module (this G20 has memory seats, option 459), or no real cold start was
+seen. 0.4.0 has a Test page (one seat, level 1-3, no cold start or temperature; ready, standstill and the controller
+and seat checks unchanged) that shows the car's raw answers. Do not weaken those checks without those answers.
+
 ## Working on the car
 
 Nathan has root on the head unit through the **Phone Terminal** app (NamelsMissing/mgu-apps, with its tool Phone

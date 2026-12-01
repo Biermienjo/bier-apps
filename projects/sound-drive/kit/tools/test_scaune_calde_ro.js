@@ -130,6 +130,27 @@ async function test() {
     await start(service, 90);
     await next(f, service);
     assert.strictEqual(f.commands.length, 0, 'an impossible level: nothing is sent');
+    // the Test page: no cold start or temperature needed, the car's checks and standstill stay
+    const ready = async (x, s) => { s.observeCondition(10); s.observeSpeed(0); await s.tick(); await next(x, s); };
+    f = fixture({ auto: false, threshold: -5 }); service = f.make();
+    assert.strictEqual(service.test('driver', 2), false, 'not in READY: refused');
+    service.observeCondition(10);
+    assert.strictEqual(service.test('driver', 4), false);
+    assert.strictEqual(service.test('driver', 3), true);
+    service.observeSpeed(0); await service.tick();
+    assert.deepStrictEqual(f.commands, [], 'the seat module is checked twice, 20 s apart, first');
+    assert.strictEqual(service.test('passenger', 1), false, 'one check at a time');
+    await next(f, service);
+    assert.deepStrictEqual(f.commands, [[0xE4, 0x32, 3, 180]], 'one seat, once, at the chosen level');
+    await next(f, service);
+    assert.strictEqual(f.commands.length, 1);
+    f = fixture({ module: true }); service = f.make();
+    service.observeCondition(10); service.test('driver', 1); await ready(f, service);
+    assert.strictEqual(f.commands.length, 0, 'a car with its own seat module: nothing is sent');
+    f = fixture(); service = f.make();
+    service.observeCondition(10); service.test('passenger', 1); service.observeSpeed(0); await service.tick();
+    service.observeSpeed(5); await next(f, service);
+    assert.strictEqual(f.commands.length, 0, 'driving off cancels the test');
     console.log('Scaune calde: prag, scaune separate, pornire unică și protecții verificate');
 }
 

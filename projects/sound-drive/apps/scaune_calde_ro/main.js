@@ -22,10 +22,14 @@ function background(ctx) {
     };
     let diag, stopped = false, speedWatch, readingSpeed = false;
     const watches = [];
-    const service = createService(settings, marker, async () => {
+    let service = null;
+    service = createService(settings, marker, async () => {
         if (!diag) diag = await new Diag(signals, log).init();
         if (!diag.p) throw new Error('Modulul de diagnoză nu a răspuns');
-        return createBdc(diag, replyTo, Date.now);
+        return createBdc(diag, replyTo, Date.now, (what, answer) => {
+            log.info('car answered, ' + what + ': ' + answer);
+            service.heard(what, answer);
+        });
     }, Date.now, CONFIRM_GAP_MS);
 
     function watch(name, field, handler) {
@@ -92,6 +96,26 @@ function seatIcon(cv, cx, cy, color) {
     cv.line(cx - 5, cy + 4, cx + 12, cy + 4, 4, color);
     cv.line(cx - 5, cy + 4, cx - 8, cy + 16, 4, color);
 }
+function testIcon(cv, cx, cy, color) {
+    cv.quad([[cx - 9, cy - 14], [cx + 14, cy], [cx + 14, cy], [cx - 9, cy + 14]], color);
+}
+/** The Test page: one seat now, at level 1-3. */
+function drawTest(cv, x, top, w, bottom, state, level, pick, start, english) {
+    UI.card(cv, x, top, w, bottom - top);
+    UI.text(cv, 'Heat one seat now, to test', x + 32, top + 40, 26, UI.C.text, { bold: true });
+    UI.text(cv, 'Standing still, in READY. No cold start or temperature needed. The checks on the car stay.', x + 32, top + 68, 17, UI.C.dim);
+    UI.text(cv, 'Level', x + 32, top + 100, 17, UI.C.dim);
+    UI.choice(cv, 'test_level', x + 32, top + 110, 420, [[1, '1'], [2, '2'], [3, '3']], level, pick);
+    UI.button(cv, 'test_driver', x + 482, top + 110, 250, 52, 'Heat driver now', () => start('driver'));
+    UI.button(cv, 'test_passenger', x + 746, top + 110, 250, 52, 'Heat passenger now', () => start('passenger'));
+    const now = english(state.result) + (state.running && state.waitSec ? '  (' + state.waitSec + ' s)' : '');
+    UI.text(cv, UI.fit(cv, now, 24, w - 64, UI.B), x + 32, top + 196, 23, UI.C.text, { bold: true });
+    UI.text(cv, UI.fit(cv, 'Driver: ' + (state.driver ? english(state.driver) : '-') + '     Passenger: ' + (state.passenger ? english(state.passenger) : '-'), 19, w - 64, UI.M),
+        x + 32, top + 224, 18);
+    const rows = Object.keys(state.answers || {}).slice(-3);
+    UI.text(cv, rows.length ? 'What the car answered:' : 'Switch the heating off with the car\'s own button.', x + 32, top + 256, 16, UI.C.dim);
+    rows.forEach((k, i) => UI.text(cv, UI.fit(cv, k + ': ' + state.answers[k], 16, w - 64, UI.M), x + 32, top + 278 + i * 20, 16, UI.C.dim));
+}
 function listIcon(cv, cx, cy, color) {
     [-9, 0, 9].forEach((o) => { cv.circle(cx - 11, cy + o, 2.6, color); cv.line(cx - 5, cy + o, cx + 14, cy + o, 3, color); });
 }
@@ -117,18 +141,21 @@ function start(ctx) {
     const { app, ui, settings, log, background } = ctx;
     const english = (value) => (MESSAGES[value] ? MESSAGES[value][0] : value);
     const act = actions(settings);
-    let page = 'seats';
+    let page = 'seats', testLevel = 1;           // the Test page's level is not saved: it starts low
     const snapshot = () => (background ? background.snapshot() : { outdoor: null, result: 'Service unavailable' });
 
     function draw(cv) {
         const area = UI.area(cv), state = snapshot(), full = H + (cv.extra || 0);
         cv.fillRect(0, 0, W, full, UI.C.bg);
-        const x0 = UI.rail(cv, area, [['seats', 'Seats', seatIcon], ['status', 'Status', listIcon]], page, (p) => { page = p; });
+        const x0 = UI.rail(cv, area, [['seats', 'Seats', seatIcon], ['test', 'Test', testIcon], ['status', 'Status', listIcon]], page, (p) => { page = p; });
         UI.toggle(cv, 'tg_auto', x0, area.y, 'Heat at a cold start', settings.get('auto') === true, act.auto);
         const top = area.y + 70, bottom = area.bottom - 58, w = (area.right - x0 - 20) / 2;
         if (page === 'seats') {
             SEATS.forEach((s, i) => drawSeat(cv, x0 + i * (w + 20), top, w, Math.min(360, bottom - top), s[0], s[1], settings, act,
                 state[s[0]] ? english(state[s[0]]) : ''));
+        } else if (page === 'test') {
+            drawTest(cv, x0, top, area.right - x0, bottom, state, testLevel, (l) => { testLevel = l; },
+                (side) => { if (background) background.test(side, testLevel); }, english);
         } else {
             UI.card(cv, x0, top, area.right - x0, bottom - top);
             [['Outside', state.outdoor === null ? 'not read yet' : state.outdoor + ' \u00b0C'], ['This start', english(state.result)],

@@ -16,6 +16,9 @@ const LABELS = {
 };
 
 const MESSAGES = {
+    'Bezig met een andere controle': ['Another check is running', 'Alta verificare in curs'],
+    'Auto niet in READY': ['The car is not in READY', 'Masina nu este in READY'],
+    'Test: wacht op stilstand': ['Test: waiting for standstill and speed', 'Test: asteapta oprirea'],
     'Anulat pentru această pornire': ['Canceled for this start', 'Anulat pentru aceasta pornire'],
     'Traseu BDC neconfirmat': ['BDC route unconfirmed', 'Traseu BDC neconfirmat'],
     'Încălzire deja activă': ['Heating already on', 'Incalzire deja activa'],
@@ -65,6 +68,7 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
     let outdoor = null, tempAt = 0, speed, speedAt = 0;
     let result = 'Așteaptă o pornire a mașinii';
     let seatStatus = {};
+    const answers = {};
 
     function storeArm(value) {
         try { marker.save(value); armed = value; return true; }
@@ -107,6 +111,22 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
         result = 'Așteaptă temperatura și viteza';
     }
 
+    /**
+     * 0.4.0: the Test page. One seat now, at a chosen level: no cold start and no temperature. Everything about the
+     * car stays: ready, standing still, the same controller and seat checks, one command, no resend.
+     */
+    function test(side, level) {
+        if (stopped || SIDES.indexOf(side) < 0 || !Number.isInteger(level) || level < 1 || level > 3) return false;
+        if (start || busy) { result = 'Bezig met een andere controle'; return false; }
+        if (condition !== 10) { result = 'Auto niet in READY'; return false; }
+        delete seatStatus[side];
+        const plans = {};
+        plans[side] = { level: level, threshold: Infinity };
+        start = { manual: true, deadline: now() + START_MS, sides: [side], plans, weighed: true, bdc: null, due: 0 };
+        result = 'Test: wacht op stilstand';
+        return true;
+    }
+
     function observeSpeed(raw) {
         speed = Number.isInteger(raw) && raw >= 0 && raw < 65535 ? raw : undefined;
         speedAt = now();
@@ -122,7 +142,7 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
             return;
         }
         if (time < current.due || speed !== 0 || time - speedAt > SPEED_MS ||
-            outdoor === null || time - tempAt > TEMP_MS) return;
+            !current.manual && (outdoor === null || time - tempAt > TEMP_MS)) return;
         // each seat's threshold weighed once, on the first reading: one too warm then is not heated later
         if (!current.weighed) {
             current.weighed = true;
@@ -139,7 +159,7 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
         }
         const colder = (threshold) => !stopped && start === current && condition === 10 &&
             now() <= current.deadline && speed === 0 && now() - speedAt <= SPEED_MS &&
-            outdoor !== null && now() - tempAt <= TEMP_MS && outdoor < threshold;
+            (current.manual || outdoor !== null && now() - tempAt <= TEMP_MS && outdoor < threshold);
         const allowed = () => colder(Math.max.apply(null, current.sides.map((side) => current.plans[side].threshold)));
         busy = true;
         try {
@@ -185,11 +205,15 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
         } finally { busy = false; }
     }
     return {
-        observeCondition, observeSpeed, tick, cancel,
+        observeCondition, observeSpeed, tick, cancel, test,
+        heard(what, answer) { answers[what] = answer; },
         needsSpeed() { return !!start && (speed === undefined || now() - speedAt >= 2000); },
         observeTemperature(raw) { outdoor = exteriorTemperature(raw); tempAt = now(); },
         stop() { stopped = true; cancel(); },
-        snapshot() { return { outdoor, result, driver: seatStatus.driver, passenger: seatStatus.passenger }; },
+        snapshot() {
+            return { outdoor, result, driver: seatStatus.driver, passenger: seatStatus.passenger, answers: Object.assign({}, answers),
+                running: !!start, waitSec: start && start.due ? Math.max(0, Math.ceil((start.due - now()) / 1000)) : 0 };
+        },
     };
 }
 

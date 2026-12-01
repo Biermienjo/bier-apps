@@ -11,21 +11,25 @@ const SEATS = {
 const HEAT_SECONDS = 180;
 const CONFIRM_GAP_MS = 20000;
 
-function createBdc(diag, replyTo, now) {
+const hex = (u) => (u ? Array.prototype.map.call(u, (v) => ('0' + v.toString(16)).slice(-2)).join(' ').toUpperCase() : 'no answer');
+
+function createBdc(diag, replyTo, now, heard) {
     const absence = {};
+    // 0.4.0: heard(what, answer) shows what the car answered, to see why a car is refused
+    const tell = (what, u) => { if (heard) heard(what, hex(u)); return u; };
     const request = (address, service, data) => diag.physical(
         address, service, data, 2500, replyTo(service, data),
         { maxRetries: 0, callTimeoutMs: 3000, hardTimeoutMs: 5000 });
     const read = (address, data) => request(address, 0x22, data);
     async function seat(side) {
-        const u = await read(BDC, SEATS[side].did);
+        const u = tell(side + ' seat state', await read(BDC, SEATS[side].did));
         if (!u || u[0] !== 0x62 || u.length < 10) return null;
         if ((u[3] !== 0 && u[3] !== 1) || u[4] < 0 || u[4] > 3 ||
             (u[3] === 0) !== (u[4] === 0)) return null;
         return { level: u[4], restricted: u[7] !== 0 || u[8] !== 0 };
     }
     async function identity() {
-        const u = await read(BDC, IDENTIFY);
+        const u = tell('body controller', await read(BDC, IDENTIFY));
         if (!u || u[0] !== 0x62) return null;
         return u[3] === 0x0F && u[4] === 0x26 && u[5] === 0x80;
     }
@@ -35,7 +39,7 @@ function createBdc(diag, replyTo, now) {
         if (!initial) return 'unsupported';
         if (initial.level) return 'already';
         if (initial.restricted) return 'restricted';
-        const u = await read(SEATS[side].module, IDENTIFY);
+        const u = tell(side + ' seat module', await read(SEATS[side].module, IDENTIFY));
         if (!allowed()) return 'cancelled';
         // A separate controller or an inconclusive refusal blocks this path.
         if (u && !(u[0] === 0x7F && u[1] === 0x22 && u[2] === 0x25)) {
@@ -55,7 +59,7 @@ function createBdc(diag, replyTo, now) {
         if (!before) return 'unsupported';
         if (before.level) return 'already';
         if (before.restricted) return 'restricted';
-        const u = await request(BDC, 0x2E, SEATS[side].did.concat(level, HEAT_SECONDS));
+        const u = tell(side + ' heat command', await request(BDC, 0x2E, SEATS[side].did.concat(level, HEAT_SECONDS)));
         if (!u || u[0] !== 0x6E) return 'unconfirmed';
         if (!allowed()) return 'accepted';
         const after = await seat(side);

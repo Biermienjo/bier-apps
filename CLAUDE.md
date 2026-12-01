@@ -120,9 +120,9 @@ always keep some speed in view. Test: `node test/cockpit/black-boxes.test.js`.
 
 Nathan wants every app in Bier View's style: clear, friendly, very customisable. Shared look:
 `projects/sound-drive/kit/runtime/bierui.js` (rail, switches, cards, steppers, chips; targets keyed so focus stays)
-with `fullscreen.js` (from M850i-amn's kit, MIT). Done: Bier View, Bier Heat 0.3.0 (not tried on the car: check that
-touch works in this kit; the bar buttons are the fallback). To do after the car confirms it: Bier Route, then Bier
-Cockpit (61 settings; its screens are HMI menus today), then Bier Map (an upstream source package without a drawing
+with `fullscreen.js` (from M850i-amn's kit, MIT). Done: Bier View, Bier Heat 0.3.0 (touch works on the car) and Bier
+Cockpit 0.12.0 (`bier_shell.js` / `bier_menu.js`, not tried on the car; the kit's Settings list is the fallback; test:
+`node test/cockpit/screen.test.js`). bierui.js is copied in both kits: keep them the same. To do: Bier Route, then Bier Map (an upstream source package without a drawing
 kit). Bier Cockpit 0.11.0 moves each readout on its own (`element_offsets.js`); test:
 `node test/cockpit/element-offsets.test.js`.
 

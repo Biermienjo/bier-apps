@@ -29,11 +29,11 @@ function stripes(cv, x, y) {
     [C.mLight, C.mDark, C.mRed].forEach((c, k) => cv.quad([[x + k * 15 + 5, y], [x + k * 15 + 14, y], [x + k * 15 + 9, y + 14], [x + k * 15, y + 14]], c));
 }
 /** The page rail. items: [[id, label, drawIcon(cv, cx, cy, color)]]. Returns the x where the page starts. */
-function rail(cv, area, items, page, select) {
-    const x = area.x, w = 108, step = 96;
+function rail(cv, area, items, page, select, height) {
+    const x = area.x, w = 108, step = height || 96;
     cv.roundRect(x, area.y, w, area.h, 28, C.rail);
     items.forEach((it, i) => {
-        const cy = area.y + 24 + i * step + step / 2, on = page === it[0];
+        const cy = area.y + (height ? 8 : 24) + i * step + step / 2, on = page === it[0];
         if (on) cv.roundRect(x + 8, cy - step / 2 + 6, w - 16, step - 12, 20, C.accentDim);
         const color = on ? C.accent : '#e8e8ec';
         it[2](cv, x + w / 2, cy - 12, color);

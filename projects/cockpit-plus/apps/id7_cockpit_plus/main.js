@@ -14,6 +14,7 @@ const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage, setLanguage } = require('./kit/i18n');
 const { installStockBmwFonts, getFontStatus } = require('./bmw_font');
 const blackBoxes = require('./black_boxes');
+const { createShell } = require('./bier_shell');
 const moveData = require('./element_offsets');
 const { ClusterRender: BoxClient, DEFAULT_PATH: BOX_SOCKET } = require('./cluster_render_client');
 const { SignalHub } = require('./signals');
@@ -329,7 +330,11 @@ mgu.run({
         return createBackgroundRuntime(bg);
     },
     async start(ctx) {
-        const { ui, settings, log } = ctx;
+        const { settings, log } = ctx;
+        // 0.12.0: one full screen in the Bier style in place of the iDrive menus (bier_shell.js answers their calls)
+        let previewOf = null;
+        const shell = createShell({ ctx, preview: (page) => (previewOf ? previewOf(page) : null) });
+        const ui = shell.ui;
         setLanguage(settings.get('uiLanguage') || 'auto');
         const runtime = ctx.background || createBackgroundRuntime(ctx);
         const { hub, renderer, computeModel, tick } = runtime;
@@ -931,6 +936,29 @@ mgu.run({
             }
         });
 
+        // the layout pages' small picture of the screen, with the chosen box or readout lit
+        previewOf = (page) => {
+            const SIZE = { hud: [800, 480, 'Head-up display'], panel: [1920, 720, 'Instrument cluster'] };
+            const drawn = (target) => Object.keys(renderer.layers || {}).map((k) => ({ key: k, layer: renderer.layers[k] }))
+                .filter((e) => e.layer.target === target && e.layer.rect);
+            let target, rects;
+            if (page === 'BLACK_BOXES') {
+                const all = blackBoxes.boxes(settings.values), chosen = all[boxIndex];
+                target = chosen.screen;
+                rects = drawn(target).map((e) => Object.assign({ on: false }, e.layer.rect))
+                    .concat(all.map((b, i) => Object.assign({}, b, { selected: i === boxIndex, on: b.on, screen: b.screen }))
+                        .filter((b) => b.screen === target && (b.on || b.selected)));
+            } else if (page === 'MOVE_DATA') {
+                const name = moveData.ELEMENTS[dataIndex][0];
+                target = name.indexOf('hud') === 0 ? 'hud' : 'panel';
+                rects = drawn(target).map((e) => Object.assign({ on: true, selected: e.key === name }, e.layer.rect));
+            } else return null;
+            const found = rects.some((r) => r.selected);
+            return { w: SIZE[target][0], h: SIZE[target][1], rects,
+                name: SIZE[target][2] + (found || page === 'BLACK_BOXES' ? '' : ': this readout is not shown now') };
+        };
+
+        shell.start();
         tick(Date.now(), true);
 
         ctx.stop = runtime.cleanup;

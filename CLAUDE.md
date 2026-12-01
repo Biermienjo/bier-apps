@@ -147,6 +147,14 @@ never `find /`. Useful paths:
 
 Patching files on the car is for trying things out; the lasting fix goes in this repo with a version bump.
 
+## Settings must survive updates (Nathan's rule)
+
+Every layout, position and setting must still be there after an update, in every app: never rename or remove a saved
+key without carrying its value over, never add `"reset"` or `retiredSettings` for a choice he made, and save through
+the kit's `settings.set` (whole file, then rename). Run `node test/settings/keep.test.js` after any change to settings
+or a kit. The kits keep `data/settings.json` in the app's own folder; whether the Store keeps that folder on an update
+is not yet seen on the car. Bier Map's map settings are kept by its patch service (upstream).
+
 ## Open items
 
 - [ ] **Bier Cockpit FPS** (map in FullView much less smooth than Robert's; nothing changed for it yet). On the car,

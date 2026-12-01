@@ -98,8 +98,7 @@ def icon(draw):
 
 ICONS = {
     'projects/cockpit-plus/apps/id7_cockpit_plus/icon.png': cockpit,
-    'projects/maps-on-cluster/apps/robertn_waze_cluster/package/rhmiData/variantGroups/Common/images/'
-    'robertn_waze_cluster_icon.png': bier_map,
+    'projects/sound-drive/apps/robertn_waze_cluster/icon.png': bier_map,
     'projects/sound-drive/apps/waze_eta_ro/icon.png': route,
     'projects/side-view/apps/amn_sideview/icon.png': view,
     'projects/sound-drive/apps/scaune_calde_ro/icon.png': heat,

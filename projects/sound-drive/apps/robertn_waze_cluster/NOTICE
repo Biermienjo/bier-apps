@@ -1,0 +1,7 @@
+Bier Map is Maps on cluster by Robert Nisipeanu (https://github.com/robertnisipeanu/idrive-apps, commit 2348480),
+GPL-3.0-or-later (LICENSE). Copyright (C) 2026 Robert Nisipeanu.
+
+Unchanged from there: waze_cluster_control.js, logs_control.js, profile_sync.js, i18n.js, locales.js, qr.js and
+qrcodegen.js (qrcodegen: MIT, see its header). New in Biermienjo/bier-apps, 1 December 2026: main.js, screen.js,
+profile_proxy.js and app.json, which put the same controls on a full screen in the Bier style, built with the
+sound-drive kit.

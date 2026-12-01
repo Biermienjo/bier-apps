@@ -32,7 +32,7 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
 | `projects/sound-drive/tools/waze-eta-reader` | Waze CarPlay Reader: captures the CarPlay screen and reads it (`ocr.js`) | metil31/idrive-apps |
 | `projects/sound-drive/apps/scaune_calde_ro` | Seat Comfort: seat heating at a cold start | metil31/idrive-apps |
 | `projects/side-view/` | Side View (`amn_sideview`) and its camera tool `amn-sideview-cam` (C++, binary committed) | M850i-amn/idrive7-apps, see `projects/side-view/UPSTREAM.md` |
-| `projects/maps-on-cluster/` | Bier Map (`robertn_waze_cluster`), the app only | robertnisipeanu/idrive-apps, see `projects/maps-on-cluster/UPSTREAM.md` |
+| `projects/maps-on-cluster/` | Upstream's Bier Map menus app, kept unlisted as the way back; the Store builds `sound-drive/apps/robertn_waze_cluster` | robertnisipeanu/idrive-apps, see `projects/maps-on-cluster/UPSTREAM.md` |
 | `test/side-view/` | Side View's logic with a stand-in camera unit and tool | ours |
 | `projects/sound-drive/kit/` | metil31's build kit for the sound-drive apps | metil31/idrive-apps |
 | `test/waze-eta-reader/` | Frames captured on the car and a test that reads them | ours |
@@ -130,8 +130,10 @@ Nathan wants every app in Bier View's style: clear, friendly, very customisable.
 with `fullscreen.js` (from M850i-amn's kit, MIT). Done: Bier View, Bier Heat 0.3.0 (touch works on the car) and Bier
 Bier Route 0.6.0 (`apps/waze_eta_ro/screen.js`, not tried on
 the car; test `node test/waze-eta-reader/screen.test.js`). Cockpit 0.12.1 (`bier_shell.js` / `bier_menu.js`, not tried on the car; the kit's Settings list is the fallback; test:
-`node test/cockpit/screen.test.js`). bierui.js is copied in both kits: keep them the same. To do: Bier Map (an upstream source package without a drawing
-kit). Bier Cockpit 0.11.0 moves each readout on its own (`element_offsets.js`); test:
+`node test/cockpit/screen.test.js`). bierui.js is copied in both kits: keep them the same. Bier Map 0.8.0
+(`sound-drive/apps/robertn_waze_cluster`, not tried on the car: kit build instead of the unit source package, driver
+profile through `profile_proxy.js`, shortcut button must be assigned again; if its screen fails the map itself keeps
+running; test `node test/bier-map/bier-map.test.js`). Bier Cockpit 0.11.0 moves each readout on its own (`element_offsets.js`); test:
 `node test/cockpit/element-offsets.test.js`. 0.13.0: Move readouts has an Example button (`demo_readouts.js`: car ahead,
 turn, road, arrival time; only standing still, 2 minutes; test `node test/cockpit/demo-readouts.test.js`).
 

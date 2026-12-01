@@ -1,0 +1,18 @@
+{
+  "id": "robertn_waze_cluster",
+  "title": "Bier Map",
+  "description": "The CarPlay or Android Auto map on the instrument cluster, and on the HUD if you choose.",
+  "version": "0.8.0",
+  "language": "en",
+  "license": "GPL-3.0-or-later",
+  "vendor": "custom",
+  "loggingId": "WOCA",
+  "mguHmi": ["ID7"],
+  "autostart": true,
+  "requires": {"waze-on-cluster": "0.14.16"},
+  "signals": {},
+  "screens": [
+    {"name": "MAIN", "kind": "canvas", "title": "Bier Map", "fullscreen": true, "buttons": [["BTN_SHOW_ON", "Map: next display"]]}
+  ],
+  "settings": []
+}

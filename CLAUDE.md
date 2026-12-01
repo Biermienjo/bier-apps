@@ -138,6 +138,9 @@ Patching files on the car is for trying things out; the lasting fix goes in this
   interface added to the app's `signals` in `app.json`; see arefahmad/idrive7-apps `apps/aref_eta` for the fields).
 - Calibrate lane guidance and the "then" layout once frames of them exist.
 - [ ] **Wanted by Nathan (1 Dec 2026), Bier Route, on HUD and cluster.** All need frames from the car first.
+  Decided: keep our own cards (placeable, own style), not BMW's HUD arrows through `ProjectedModeGuiding` as
+  JustAnotherPU/waze-hud does (which also reads Waze from the screen: Waze sends CarPlay no turns). Work goes into
+  better reading and nicer cards.
   - Waze alerts (police, accident, jam, hazard) with their distance. Nothing reads them yet.
   - Speed limit with a warning above it. `readSpeedLimit` (reader command `limit`) looks for a red rim and upstream's
     positions (this car's sign has a purple rim); Bier Route does not ask for it or draw it yet.

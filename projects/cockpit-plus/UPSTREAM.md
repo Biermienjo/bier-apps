@@ -1,0 +1,18 @@
+# Cockpit+ in this repo
+
+Copied from [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) at commit
+`c5d3bc1d556c5f2986f1df77b1c2ad76220086ca` (Cockpit+ 0.9.21), GPL-3.0-or-later (see `LICENSE`). Only the parts the
+Store needs are here: `apps/id7_cockpit_plus`, `tools/cockpit-fullview` and the build kit in
+`vendor/cauliflowermossgrape-idrive7-apps` (MIT, see its `LICENSE`).
+
+Changes in this fork:
+
+- 0.9.22: the iDrive menus are built in English (`--language en` in `mgu-repo.json`; upstream builds them in
+  Simplified Chinese).
+- 0.9.22: the FullView host's source height is rounded down to a multiple of 8 (`overlay_renderer.js`,
+  `_fullviewHostRect`), so waze-on-cluster's part of the map is 1632 x 660 instead of 1632 x 666 and its
+  `always_packed` updates can be used.
+
+Cockpit+ needs cluster-render 2.9.8 and waze-on-cluster 2.9.4, which upstream publishes as release assets; they are
+not built here. To take a newer upstream version: copy the same folders from the new upstream commit over these,
+re-apply the two changes above and raise the version in `apps/id7_cockpit_plus/app.json`.

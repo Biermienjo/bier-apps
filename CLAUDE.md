@@ -190,7 +190,12 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
 
 ## Open items
 
-- [ ] **Bier Cockpit FPS** (map in FullView much less smooth than Robert's; nothing changed for it yet). On the car,
+- [ ] **Bier Cockpit FPS** (map in FullView much less smooth than Robert's; nothing changed for it yet).
+  First look on the Mac (1 Dec 2026, off-car, HUD layers only, a stand-in renderer client): Cockpit's own drawing is
+  cheap, about 3 ms a tick (every 250 ms) and 0.06 MB/s of pixels, 13 layers; so the map's smoothness is probably not
+  Cockpit's drawing but the map stream (waze-on-cluster / cluster-render, packing) or CPU contention (UDS polls every
+  260 / 350 / 420 ms, the 50 ms lane timer): the car's numbers decide (commands below). The cluster-panel path and the
+  GPU speed digits could not be measured off-car. On the car,
   parked to set up: check Bier Cockpit 0.9.24 is installed; compare FullView with Pure Stock Map; try FullView with
   the HUD map off. After a ride (not while driving), in Phone Terminal, and send the output:
   - `grep -E -i "packed|multiple of 4|in the last minute|waze:" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 25`

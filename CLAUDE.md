@@ -299,3 +299,5 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   `grep -o -i "[A-Za-z0-9_.]*\(recorder\|record\|accident\|crash\)[A-Za-z0-9_.]*" /etc/oap/someip/someip-interfaces.json | sort | uniq -c | head -n 60`
   (do not use IterioDev's Drive Recorder code).
 
+
+0.14.6: `mapHostMode` `oem_size`: hosted rectangle at BMW's map window size (panel x 500-1400, y 108-568, plus mapExtendLeft), no mask. Nathan asked for it after FullView/Lite missed. Not tried on the car.

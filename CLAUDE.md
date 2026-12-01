@@ -141,6 +141,11 @@ Patching files on the car is for trying things out; the lasting fix goes in this
   Decided: keep our own cards (placeable, own style), not BMW's HUD arrows through `ProjectedModeGuiding` as
   JustAnotherPU/waze-hud does (which also reads Waze from the screen: Waze sends CarPlay no turns). Work goes into
   better reading and nicer cards.
+  Card style chosen: B "Bier-stijl" (as the icons and Bier View's frame): graphite card (#1c1c1e), round corners
+  (radius about 22 at 640 wide), three slanted stripes bottom right, white text. Turn card: white arrow and distance,
+  lanes under it with the right one white. Alert card: round icon, kind and distance. Speeding: limit sign (white disc,
+  red rim) with the true speed in red and "km/u, te snel"; under the limit only the sign. Show red only some km/h over
+  the limit (margin: Nathan picks later).
   - Waze alerts (police, accident, jam, hazard) with their distance. Nothing reads them yet.
   - Speed limit with a warning above it. `readSpeedLimit` (reader command `limit`) looks for a red rim and upstream's
     positions (this car's sign has a purple rim); Bier Route does not ask for it or draw it yet.

@@ -106,6 +106,30 @@ async function test() {
     await start(service, 90);
     await next(f, service);
     assert.deepStrictEqual(f.commands, [[0xE4, 0x30, 2, 180]], 'leave a heating seat alone');
+    // the passenger's own threshold and level; unset, it follows the driver
+    f = fixture({ level: 3, passengerLevel: 1, passengerThreshold: 12 }); service = f.make();
+    await start(service, 90);
+    await next(f, service);
+    assert.deepStrictEqual(f.commands, [[0xE4, 0x32, 3, 180], [0xE4, 0x30, 1, 180]], 'each seat its own level');
+    f = fixture({ level: 3, passengerLevel: 0, passengerThreshold: null }); service = f.make();
+    await start(service, 90);
+    await next(f, service);
+    assert.deepStrictEqual(f.commands, [[0xE4, 0x32, 3, 180], [0xE4, 0x30, 3, 180]], 'unset: as the driver');
+    // 8 °C outside: only the seat whose threshold is above it
+    f = fixture({ threshold: 5, passengerThreshold: 12 }); service = f.make();
+    await start(service, 96);
+    await next(f, service);
+    assert.deepStrictEqual(f.commands, [[0xE4, 0x30, 2, 180]], 'only the passenger below its threshold');
+    assert.ok(service.snapshot().driver, 'the driver says why not');
+    f = fixture({ threshold: 12, passengerThreshold: 5 }); service = f.make();
+    await start(service, 96);
+    service.observeTemperature(86);
+    await next(f, service);
+    assert.deepStrictEqual(f.commands, [[0xE4, 0x32, 2, 180]], 'a seat too warm at the start stays off');
+    f = fixture({ passengerLevel: 4 }); service = f.make();
+    await start(service, 90);
+    await next(f, service);
+    assert.strictEqual(f.commands.length, 0, 'an impossible level: nothing is sent');
     console.log('Scaune calde: prag, scaune separate, pornire unică și protecții verificate');
 }
 

@@ -42,6 +42,24 @@ function exteriorTemperature(raw) {
     return Number.isInteger(raw) && raw >= 0 && raw <= 200 ? raw / 2 - 40 : null;
 }
 
+/**
+ * A seat's own threshold and level (0.2.0). The passenger's follow the driver's until set: a threshold of null and a
+ * level of 0 mean "as the driver", so a car that had one shared choice keeps it.
+ */
+function seatPlan(settings, side) {
+    const own = side === 'passenger';
+    const level = own ? settings.get('passengerLevel') : 0;
+    const threshold = own ? settings.get('passengerThreshold') : null;
+    return {
+        level: level ? level : settings.get('level'),
+        threshold: threshold === null || threshold === undefined ? settings.get('threshold') : threshold,
+    };
+}
+function validPlan(p) {
+    return Number.isInteger(p.level) && p.level >= 1 && p.level <= 3 &&
+        Number.isInteger(p.threshold) && p.threshold >= -5 && p.threshold <= 15;
+}
+
 function createService(settings, marker, makeBdc, now, checkGapMs) {
     let armed = marker.load(), condition, start = null, busy = false, stopped = false;
     let outdoor = null, tempAt = 0, speed, speedAt = 0;
@@ -79,13 +97,13 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
         seatStatus = {};
         if (settings.get('auto') !== true) { result = 'Pornire automată dezactivată'; return; }
         const sides = SIDES.filter((side) => settings.get(side) === true);
-        const level = settings.get('level'), threshold = settings.get('threshold');
-        if (!sides.length || !Number.isInteger(level) || level < 1 || level > 3 ||
-            !Number.isInteger(threshold) || threshold < -5 || threshold > 15) {
+        const plans = {};
+        sides.forEach((side) => { plans[side] = seatPlan(settings, side); });
+        if (!sides.length || !sides.every((side) => validPlan(plans[side]))) {
             result = 'Verifică setările de încălzire';
             return;
         }
-        start = { deadline: now() + START_MS, sides, level, threshold, bdc: null, due: 0 };
+        start = { deadline: now() + START_MS, sides, plans, weighed: false, bdc: null, due: 0 };
         result = 'Așteaptă temperatura și viteza';
     }
 
@@ -105,14 +123,24 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
         }
         if (time < current.due || speed !== 0 || time - speedAt > SPEED_MS ||
             outdoor === null || time - tempAt > TEMP_MS) return;
-        if (outdoor >= current.threshold) {
-            start = null;
-            result = 'Temperatura nu este sub prag';
-            return;
+        // each seat's threshold weighed once, on the first reading: one too warm then is not heated later
+        if (!current.weighed) {
+            current.weighed = true;
+            current.sides = current.sides.filter((side) => {
+                if (outdoor < current.plans[side].threshold) return true;
+                seatStatus[side] = 'Temperatura nu este sub prag';
+                return false;
+            });
+            if (!current.sides.length) {
+                start = null;
+                result = 'Temperatura nu este sub prag';
+                return;
+            }
         }
-        const allowed = () => !stopped && start === current && condition === 10 &&
+        const colder = (threshold) => !stopped && start === current && condition === 10 &&
             now() <= current.deadline && speed === 0 && now() - speedAt <= SPEED_MS &&
-            outdoor !== null && now() - tempAt <= TEMP_MS && outdoor < current.threshold;
+            outdoor !== null && now() - tempAt <= TEMP_MS && outdoor < threshold;
+        const allowed = () => colder(Math.max.apply(null, current.sides.map((side) => current.plans[side].threshold)));
         busy = true;
         try {
             if (!current.bdc) {
@@ -130,14 +158,15 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
             }
             const pending = [];
             for (const side of current.sides) {
-                if (!allowed()) { if (start === current) cancel(); return; }
-                const state = await current.bdc.check(side, allowed);
+                const mine = () => colder(current.plans[side].threshold);
+                if (!mine()) { if (start === current) cancel(); return; }
+                const state = await current.bdc.check(side, mine);
                 if (state === 'checking') {
                     pending.push(side);
                     seatStatus[side] = 'Verifică modulul scaunului';
                     continue;
                 }
-                const outcome = state === 'ready' ? await current.bdc.heat(side, current.level, allowed) : state;
+                const outcome = state === 'ready' ? await current.bdc.heat(side, current.plans[side].level, mine) : state;
                 seatStatus[side] = LABELS[outcome];
             }
             if (start !== current) return;
@@ -164,4 +193,4 @@ function createService(settings, marker, makeBdc, now, checkGapMs) {
     };
 }
 
-module.exports = { createService, exteriorTemperature, MESSAGES };
+module.exports = { createService, seatPlan, exteriorTemperature, MESSAGES };

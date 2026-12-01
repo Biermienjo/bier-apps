@@ -15,6 +15,10 @@ Below, the old names still mean these apps.
 Icons: `python3 icons/make_icons.py` draws all five (style: graphite tile, three stripes, white mark); raise the
 app's version when its icon changes.
 
+Bier Heat 0.2.0 (own threshold and level for the passenger) is not tried on the car yet. Nathan uses IterioDev's Seats
+app unchanged from their own source: its licence (PolyForm Strict) allows no copy, rename or derivative here, and its
+code is not to be read for ours.
+
 App ideas proposed so far (Nathan was not convinced; none started): Bier Trip (electric vs petrol km and cost per ride),
 Bier Charge (charging screen), Bier Winter (seat and wheel heating by temperature), Bier Park (one-tap camera on the
 cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code).

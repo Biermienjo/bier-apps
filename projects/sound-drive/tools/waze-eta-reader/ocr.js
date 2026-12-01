@@ -7,14 +7,17 @@ const AREAS = {
     fullscreen: [[120, 386, 330, 423], [120, 427, 310, 460]],
 };
 const TURNS = {
-    dashboard: [[826, 74, 886, 130], [892, 76, 1080, 126]],
-    fullscreen: [[128, 30, 194, 94], [200, 40, 330, 84]],
+    dashboard: [[826, 74, 878, 130], [892, 76, 1080, 126]],
+    fullscreen: [[128, 30, 182, 94], [200, 40, 330, 84]],
 };
 const LEFT = ['001000000000', '011000000000', '111111100000', '111111111000',
     '011000011100', '001000001100', '000000000110', '000000000010', '000000000011',
     '000000000011', '000000000011', '000000000011', '000000000011', '000000000011',
     '000000000011', '000000000011'];
-const ARROWS = { left: LEFT.join(''), right: LEFT.map(row => [...row].reverse().join('')).join('') };
+// 'straight': the up arrow of "continue" cards, learned from this car's iPhone (frames of 1 Dec 2026)
+const STRAIGHT = ['000001100000', '000111111000', '011111111110', '111111111111', '000011100000', '000011100000', '000011100000', '000011100000',
+    '000011100000', '000011100000', '000011100000', '000011100000', '000011100000', '000011100000', '000011100000', '000001100000'];
+const ARROWS = { left: LEFT.join(''), right: LEFT.map(row => [...row].reverse().join('')).join(''), straight: STRAIGHT.join('') };
 
 const FORK_ROUTE = [
     '000000111111','000000011111','000000011111','000001111111','000011110011','000111000000','011110000000','111100000000',
@@ -264,7 +267,7 @@ function cardAreas(frame, width, height) {
         if (n >= 2) { if (top < 0) top = y; continue; }
         if (top >= 0 && y - top >= 15) {
             const mid = (top + y) / 2;
-            return [[826, mid - 28, 886, mid + 28], [892, top - 10, 1080, y + 10]];
+            return [[826, mid - 28, 878, mid + 28], [892, top - 10, 1080, y + 10]];
         }
         top = -1;
     }
@@ -399,14 +402,16 @@ function readTurn(frame, width, height, templates, layout) {
         if (exit === null && !fork) {
             const arrow = line(frame, width, height, areas[0], threshold);
             const glyph = arrow[0];
-            const valid = arrow.length === 1 && glyph.height >= height * 0.055 && glyph.aspect >= 0.65 && glyph.aspect <= 1.1;
+            const valid = arrow.length === 1 && glyph.height >= height * 0.055 && glyph.aspect >= 0.3 && glyph.aspect <= 1.1;
             const ranks = valid ? Object.keys(ARROWS).map(kind => ({ kind, cost: shapeCost(glyph, ARROWS[kind]) }))
                 .sort((a, b) => a.cost - b.cost) : null;
             if (ranks && ranks[0].cost <= 0.15 && ranks[1].cost - ranks[0].cost >= 0.13) kind = ranks[0].kind;
             else if (lanes) kind = 'lanes';
-            else continue;
+            else kind = 'other';        // 0.5.0: an icon not known: the distance is still worth showing
         }
-        const distance = readTurnDistance(frame, width, height, areas[1], threshold, templates);
+        // the digits start right where the icon's area ends (0.5.0: they used to start up to 15 px later, which cut
+        // the first digit of a text that begins early after a narrow arrow)
+        const distance = readTurnDistance(frame, width, height, [areas[0][2] + 1, areas[1][1], areas[1][2], areas[1][3]], threshold, templates);
         if (distance) {
             const turn = { kind, distance };
             if (exit !== null) turn.exit = exit;
@@ -438,6 +443,18 @@ function hasWazeDock(frame, width, height) {
     });
 }
 
+// 0.5.0: Waze draws the sign's digits in a narrow face of its own: the atlas' 9 matched them poorly (cost 0.30, over
+// the limit: every 90 sign was missed), so the sign's 9 is learned from this car's iPhone (sign-glyphs.json, made
+// from frames of 1 Dec 2026) and tried as well. Only the sign reads with them.
+let signTemplates = null;
+function signModel(templates) {
+    if (signTemplates && signTemplates.base === templates) return signTemplates.model;
+    const extra = require('./sign-glyphs.json'), model = Object.assign({}, templates);
+    Object.keys(extra).forEach((ch) => { model[ch] = (templates[ch] || []).concat(extra[ch]); });
+    signTemplates = { base: templates, model };
+    return model;
+}
+
 // Calibrated for the metric 8:3 CarPlay layouts. The coloured rim and light disc
 // disambiguate the sign from the actual speed in the adjacent dark dial.
 // This car's iPhone (frames in test/waze-eta-reader): the sign's rim is purple-blue, about 115,115,254; the upstream
@@ -452,7 +469,8 @@ function readSpeedLimit(frame, width, height, templates, layout) {
     const purple = (i) => frame[i + 2] >= 190 && frame[i + 2] - frame[i] >= 70 && frame[i + 2] - frame[i + 1] >= 70;
     const white = (i) => Math.min(frame[i], frame[i + 1], frame[i + 2]) >= 170;
     const rings = [];
-    for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+    // 0.5.0: the sign sits lower while Waze shows its top buttons (search, Stop): look 95 px (reference) further down
+    for (let dy = -7; dy <= 95; dy++) for (let dx = -7; dx <= 7; dx++) {
         const x = origin[0] + dx, y = origin[1] + dy;
         for (const radius of [14, 16, 18, 20, 22]) {
             let rim = 0, disc = 0;
@@ -474,7 +492,7 @@ function readSpeedLimit(frame, width, height, templates, layout) {
         if (digits.length < 2 || digits.length > 3) continue;
         const cap = Math.max(...digits.map(g => g.height));
         if (cap < radius * sy * 0.55 || digits.some(g => g.height < cap * 0.78)) continue;
-        const value = match(digits, '#'.repeat(digits.length), templates, cap);
+        const value = match(digits, '#'.repeat(digits.length), signModel(templates), cap);
         if (!value || value.cost > 0.265 || value.text[0] === '0') continue;
         const kmh = Number(value.text);
         if (kmh < 10 || kmh > 130 || kmh % 5 !== 0) continue;

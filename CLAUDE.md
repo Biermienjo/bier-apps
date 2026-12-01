@@ -102,6 +102,14 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
   place of Bier Cockpit's: never let it disappear while it is switched on. Tests:
   `node test/waze-eta-reader/{frames,limit-card,limit-app}.test.js`. The later limit checks in upstream's
   `test_waze_eta_ro.js` use its old positions (it already stops at line 49).
+- Waze alerts, speed-limit sign and turn card on 84 frames from a drive (1 Dec 2026, 52 full screen, 32 split; kept
+  outside the repo, they show the map): Reader 0.5.1 reads the limit on 73 of 75 frames with an ETA (it missed every
+  90: Waze's digit 9; and a sign lower down while Waze shows its top buttons) and the turn distance on 68 of 75 (the
+  first digit was cut when a narrow arrow, such as straight on, lets the text start earlier: 290 m read as 390 m,
+  2,8 km not at all). Straight on is a kind now, and an icon it does not know ('other') still gives the distance.
+  Still unread: the "0 m" at a roundabout and a lane card with a long road name in split screen. It also looks every
+  1.5 s instead of 4 (reading takes ~10 ms on a PC) and the app asks every 0.7 s instead of 2: a limit or turn
+  took 8 s to show and then trailed. Tests: `test/waze-eta-reader/crops.test.js` (small crops, no street names).
 - Lane guidance (`readLanes`) still uses upstream's positions and is not calibrated for this car.
 
 ## Frame collector (calibrating the Waze reader)

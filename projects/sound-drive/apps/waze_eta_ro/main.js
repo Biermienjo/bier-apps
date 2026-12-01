@@ -13,7 +13,7 @@ const { watchRetry } = require('./kit/watch-retry');
 const speedCard = require('./limit_card');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
-const READER_POLL_MS = 2000;
+const READER_POLL_MS = 700;      // 0.6.1: 2 s, which came on top of the reader's own delay
 const SPEED_MAX_AGE = 5000, SPEED_REDRAW_MS = 200;
 const TEXTURE_SCALE = 3, GLASS_SCALE = 4;
 const CARD_FILL = [52, 52, 52, 232];
@@ -172,6 +172,11 @@ function drawOverlay(part, value) {
         cv.arc(x, y, 9, 13, 20, 284, '#ffffff');
         cv.polyline([[x - 10, y + 6], [x - 10, y + 15]], 4, '#ffffff');
         cv.text(String(value.exit), x, y + 5, 15, '#ffffff', { align: 'center', font: 'bold', literal: true });
+    } else if (part.turn && (value.kind === 'straight' || value.kind === 'other')) {
+        // 0.6.1: straight on (white), or an icon the reader does not know: the distance still shows, the arrow neutral
+        const color = value.kind === 'straight' ? '#ffffff' : '#838a93', s = cluster ? 0.85 : 1;
+        cv.polyline([[iconCenter, y + 14 * s], [iconCenter, y - 12 * s]], 4, color);
+        cv.polyline([[iconCenter - 9 * s, y - 3 * s], [iconCenter, y - 13 * s], [iconCenter + 9 * s, y - 3 * s]], 4, color);
     } else if (part.turn && value.kind !== 'lanes') {
         const scale = cluster ? 0.85 : 1;
         const point = (x, dy) => [
@@ -284,7 +289,7 @@ function background({ app, settings, signals, log }) {
     function draw() {
         const now = Date.now();
         const fresh = (value, ttl) => value && now >= value.at && now - value.at < ttl ? value : null;
-        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 9500), read = fresh(data.limit, 9500);
+        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 6500), read = fresh(data.limit, 5500);
         // always there while switched on: without a limit it is still the speed
         const limit = speedCard.limitValue(read ? read.kmh : null, now - speedAt < SPEED_MAX_AGE ? speed : null);
         const sample = preview.current();

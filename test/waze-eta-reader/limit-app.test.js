@@ -14,7 +14,9 @@ reader.start('limit');
 const read = (kmh) => { time += 1500; reader.start('limit'); reader.result(reader.captureToken(), null, 'no-eta', null, kmh, time); return reader.snapshot().limit; };
 assert.strictEqual(read(30), null, 'one frame is not enough');
 assert.strictEqual(read(30).kmh, 30, 'two frames agree');
-assert.strictEqual(read(null), null, 'no sign: gone');
+assert.strictEqual(read(null).kmh, 30, 'a frame without the sign: the limit stays for a moment');
+time += 6000; reader.start('limit');
+assert.strictEqual(reader.snapshot().limit, null, 'and is gone after five seconds');
 console.log('ok   the reader gives a limit two frames agree on');
 
 const asked = [];

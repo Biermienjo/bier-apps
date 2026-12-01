@@ -5,13 +5,15 @@ const net = require('net');
 const { execFile } = require('child_process');
 const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, hasWazeDock } = require('./ocr');
 const { createCollector } = require('./collector');
-const INTERVAL = 4000;
+// 0.5.0: a picture every 1.5 s, not every 4 (reading one takes a few ms on a PC): a turn or a limit needs two that
+// agree, so it showed after 8 s and followed the road 4 s behind
+const INTERVAL = 1500;
 const MAX_BACKOFF = 24000;
 const CAPTURE_TIMEOUT = 4500;
 const KEEP = 120000;
-const TURN_KEEP = 9500;
+const TURN_KEEP = 6000;
 const LEASE = 12000;
-const LIMIT_KEEP = 6500;
+const LIMIT_KEEP = 5000;
 const START_WINDOW = 45000;
 const FRAME = '/run/waze-eta-reader/frame.rgb';
 const SOCKET = '/run/waze-eta-reader/control.sock';
@@ -78,8 +80,10 @@ function state(now) {
         wantsManeuvers: () => leased('navigation') && maneuvers,
         result(token, value, reason, turn, limit, capturedAt = now()) {
             if (!active() || !canCapture() || token !== generation) return;
-            if (!leased('limit') || !limit) clearLimit();
-            else {
+            // 0.5.0: a frame without a sign (a bubble over it for a moment) does not take the limit away; it goes
+            // by itself after LIMIT_KEEP, and a different value needs two frames as before
+            if (!leased('limit')) clearLimit();
+            else if (limit) {
                 const previous = candidateLimit;
                 // A late or conflicting frame cannot refresh a previous road sign.
                 lastLimit = previous && previous.kmh === limit && capturedAt > previous.at && capturedAt - previous.at < LIMIT_KEEP ?

@@ -108,12 +108,13 @@ Waze. Fetch them with Phone Terminal: `cd /var/opt/waze-eta-reader && tar -cf /t
 cropped parts Nathan has seen go into `test/`. Test: `node test/waze-eta-reader/collector.test.js`.
 `projects/sound-drive/kit/tools/test_waze_eta_ro.js` already failed (line 49, a roundabout) before 0.4.0.
 
-## Black boxes (Bier Cockpit 0.10.0, not tried on the car)
+## Black boxes (Bier Cockpit 0.10.0; the box shows on the HUD in the car)
 
 `black_boxes.js`: cluster-render class `content` z 5 (over the map, under every `overlay` / `alert` layer), 4 x 4 black
 images stretched, only while the map is drawn on that screen (HUD: waze-on-cluster's `hud_state` showing; cluster:
 FullView hosted). Saved in setting `blackBoxes`. Box 3 (off) sits over BMW's HUD speed (x 135-395, y 308-378) to find
-out whether BMW draws above apps; BMW's HUD settings have no speed switch (only Navigatie; M View none). Nathan must
+out whether BMW draws above apps. Car result (1 Dec 2026): laid over it, BMW's speed shines through the box, so an app
+box cannot hide it; BMW's HUD settings have no speed switch either (only Navigatie; M View none). Nathan must
 always keep some speed in view. Test: `node test/cockpit/black-boxes.test.js`.
 
 ## Bier style screens

@@ -335,7 +335,7 @@ function background({ app, settings, signals, log }) {
             if (!layer) {
                 const scale = isClusterEta(part) ? GLASS_SCALE : part.limit ? speedCard.SCALE : TEXTURE_SCALE;
                 const ref = client.image(Object.assign({ target, klass: 'overlay', z: part.alert ? 14 : part.turn ? 13 : 12,
-                    iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit ? 5 : 2, contend: 0, yield: 1 }, rect));
+                    iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit || part.turn || part.alert ? 5 : 2, contend: 0, yield: 1 }, rect));   // 0.7.2: turn and alert cards were held to 2 a second
                 if (!ref) continue;
                 layers.set(part, layer = { ref, target, shape });
             } else if (shape !== layer.shape) { client.set(layer.ref, rect); layer.shape = shape; }

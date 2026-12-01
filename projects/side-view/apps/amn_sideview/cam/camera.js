@@ -19,6 +19,7 @@
  */
 const net = require('net');
 const fs = require('fs');
+const { HudPause } = require('./hudpause');
 
 const ICAM = 'de.bmw.infotainment.video.cameraproxy.ICAM2Proxy';
 const SOCK = process.env.SIDEVIEW_CAM_SOCK || '/dev/shm/amn-sideview-cam/ctl.sock';
@@ -34,6 +35,8 @@ const CONFIRM_MS = 2000, ASK_TRIES = 2, RECLAIM_MS = 10000;
 // It means a restart only after the unit had confirmed that request. A restart while idle shows as CAMERA_INITIALIZING
 // that lasts (a change of view passes through it for a few ms): the claim is then made afresh once the unit is READY.
 const RESTART_MS = 1000;
+// 0.6.3: a layer the renderer refused is not asked again by the tool: off and on again after this
+const REFUSED_RETRY_MS = 400;
 // 0.5.4: the cluster shows the stream only while the unit shows a view we asked for: its own mosaic (after it restarts
 // when the car is switched on) was the 2 s of flicker at start. A view change is confirmed in ~0.1 s; the picture
 // goes off only after MISMATCH_MS of something else, so a normal switch never blanks.
@@ -64,6 +67,9 @@ class Camera {
         this.askedAt = 0; this.askTries = 0; this.reclaimAt = 0;     // 0.5.2: the unit's confirmation of a view
         this.confirmed = false; this.initAt = 0; this.stale = false;
         this.rect = o.rect || (() => null); this.sentRect = null;     // 0.6.0: "X,Y,W,H" on the cluster panel
+        // 0.6.3: the HUD's Waze map out of the way while the camera shows (two videos at most on the displays)
+        this.pauseHud = o.pauseHud || (() => true); this.retry = null;
+        this.hud = new HudPause({ log: o.log, onChange: () => this._cluster() });
     }
 
     start() {
@@ -103,6 +109,8 @@ class Camera {
         if (side === this.want) return;
         this.want = side;
         this.log.info('camera: ' + (side ? 'want ' + side + ' (view ' + VIEW[side] + ')' : 'none'));
+        if (!side) this._cluster();                          // off first: the HUD map's return needs the buffer
+        this._hudWish();                                     // before any "on": the HUD map has to go first
         this._cluster();
         if (side) this.onAt = Date.now();
         this._ask();
@@ -174,7 +182,7 @@ class Camera {
      *  of anything else, so a switch between our views never blanks it). */
     _cluster() {
         const now = Date.now();
-        let on = !!this.want && !this.parking();
+        let on = !!this.want && !this.parking() && this.hud.ready();
         if (on) {
             if (this._ours()) this.mismatchAt = 0;
             else if (!this.mismatchAt) this.mismatchAt = now;
@@ -283,6 +291,7 @@ class Camera {
                 if (m && m.ev === 'status') {
                     if (!this.tool || this.tool.state !== m.state) this.log.info('camera tool: ' + m.state + (m.reason ? ' (' + m.reason + ')' : ''));
                     this.tool = m; this.toolAt = Date.now();
+                    if (m.state === 'error' && this.clusterOn === '1') this._refused();
                 } else if (m && m.ev === 'log' && /warn|error|stream|decod|avb/i.test(String(m.line))) this.log.info('camera tool log: ' + String(m.line).slice(0, 200));
             }
         });
@@ -306,7 +315,19 @@ class Camera {
         this.place();
         if (this.enabled()) { this._attach(); this._restarted(); this._ask(); this._confirm(); }
         else if (this.cookie !== null) this.release();
+        this._hudWish();
         this._cluster();
+    }
+
+    _hudWish() { this.hud.want(!!this.want && !this.parking() && !!this.pauseHud()); }
+    /** 0.6.3: the tool's layer refused or lost: the cluster off, and on again (_cluster) a moment later. */
+    _refused() {
+        if (this.retry) return;
+        this.retry = setTimeout(() => {
+            this.retry = null;
+            if (!this.want || this.clusterOn !== '1' || !this.tool || this.tool.state !== 'error') return;
+            if (this._send({ cmd: 'cluster', on: '0' })) { this.clusterOn = '0'; this._cluster(); }
+        }, REFUSED_RETRY_MS);
     }
 
     /** 0.6.0: the camera's place and size on the cluster, sent to the tool when it changes. */
@@ -338,7 +359,8 @@ class Camera {
         if (this.askErr) return { kind: 'error', text: 'Ask: ' + this.askErr };
         const t = this.tool ? this.tool.state : '?';
         if (this.parking()) return { kind: 'off', text: "BMW's camera screen has the cameras" };
-        if (this.want) return { kind: t === 'showing' ? 'on' : 'wait', text: this.want + ': ' + t + (this.stream ? ' · ' + this.stream : '') };
+        const why = this.tool && this.tool.state === 'error' && this.tool.reason ? ' · ' + this.tool.reason : '';
+        if (this.want) return { kind: t === 'showing' ? 'on' : 'wait', text: this.want + ': ' + t + why + (this.stream ? ' · ' + this.stream : '') };
         return { kind: 'on', text: 'Ready · ' + (this.ready || 'unit ?') };
     }
     /** Lines for the camera page. */
@@ -354,6 +376,9 @@ class Camera {
     /** Stop: the claim given back (standby first if a view is asked), the tool told. A promise, done in at most ms. */
     close(ms) {
         if (this.timer) { clearInterval(this.timer); this.timer = null; }
+        if (this.retry) { clearTimeout(this.retry); this.retry = null; }
+        this._send({ cmd: 'cluster', on: '0' });
+        const hudBack = this.hud.close();
         let p = Promise.resolve();
         if (this.cookie !== null && this.px && this.asked) {
             const c = this.cookie, view = VIEW[this.asked] || 1;
@@ -363,7 +388,7 @@ class Camera {
         p = p.then(() => this.release()).catch(() => null).then(() => {
             if (this.sock) { try { this.sock.destroy(); } catch (e) { /* closing */ } this.sock = null; }
         });
-        return Promise.race([p, new Promise((r) => setTimeout(r, ms || 2000))]);
+        return Promise.race([Promise.all([p, hudBack]), new Promise((r) => setTimeout(r, ms || 2000))]);
     }
 }
 

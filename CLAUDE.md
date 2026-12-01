@@ -67,6 +67,9 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
 - A tool's `component.json` `files[]` and `units[]` are read from its own folder: give `from` when a file sits deeper.
 - An installed tool whose source was removed is taken over only by a listing with the same title: after a rename the
   old tool has to be removed on the car first.
+- The displays hold two videos (cluster-render). Waze on cluster and HUD plus Bier View's camera is three: the camera
+  was refused ("too many video buffers"). Bier View 0.6.3 pauses the HUD map while it shows (`cam/hudpause.js`);
+  not yet tried on the car.
 - Shortcut buttons 1-8: highlight the app in BMW's app list without opening it, then hold the button.
 - `oap_12237` is Bier Route on this car (not Cockpit+, as said below).
 

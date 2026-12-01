@@ -8,6 +8,9 @@ The camera on the side you signal, on the instrument cluster, over Waze and Cock
   the middle of the map. Each change shows the camera for 8 s.
 - It is drawn over everything on the cluster that apps draw, so a large or moved picture can cover the speed or the
   gear while you signal.
+- **HUD map:** the displays hold two videos at most. With Waze on the cluster and on the HUD the camera is refused,
+  so the HUD map pauses while the camera shows and comes back 0.8 s after it (switch: **Pause HUD map**). The map
+  tool takes one client at a time: while the Maps app holds it, the HUD map cannot be paused.
 - Starts with the car and runs in the background.
 
 ## Needs

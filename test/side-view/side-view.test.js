@@ -12,6 +12,8 @@ const APP = path.join(__dirname, '../../projects/side-view/apps/amn_sideview');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-'));
 process.env.SIDEVIEW_CAM_SOCK = path.join(dir, 'ctl.sock');
 process.env.SIDEVIEW_COOKIES = path.join(dir, 'cookies');
+process.env.SIDEVIEW_WOC_SOCK = path.join(dir, 'woc.sock');      // not there until the HUD tests
+process.env.SIDEVIEW_HUD_FLAG = path.join(dir, 'hud-paused');
 const camrect = require(APP + '/cam/camrect');
 const { Indicators } = require(APP + '/signal/indicators');
 const { Camera } = require(APP + '/cam/camera');
@@ -114,5 +116,110 @@ ok('signals: the side, 1.5 s hold, hazards nothing');
 
     await cam.close(500);
     server.close();
+    await hudTests(ctx);
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+/* The HUD map paused for the camera: a stand-in waze-on-cluster (one client at a time, as the real one) and camera
+ * tool, both writing into one ordered log. */
+async function hudTests(ctx) {
+    const { RESTORE_MS } = require(APP + '/cam/hudpause');
+    const events = [];
+    let hud = 1, owner = null, tool = null;
+    const woc = net.createServer((s) => {
+        if (owner) { s.end(JSON.stringify({ ev: 'status', state: 'error', reason: 'busy' }) + '\n'); events.push('woc busy'); return; }
+        owner = s;
+        s.write(JSON.stringify({ ev: 'status', state: 'showing', hud }) + '\n');
+        s.on('data', (d) => String(d).split('\n').filter(Boolean).forEach((l) => { const m = JSON.parse(l); assert.strictEqual(m.cmd, 'hud'); hud = Number(m.on); events.push('hud ' + m.on); }));
+        s.on('end', () => { owner = null; s.end(); });
+        s.on('error', () => { owner = null; });
+    });
+    await new Promise((r) => woc.listen(process.env.SIDEVIEW_WOC_SOCK, r));
+    try { fs.unlinkSync(process.env.SIDEVIEW_CAM_SOCK); } catch (e) { /* gone with the server */ }
+    const cams = net.createServer((s) => {
+        tool = s;
+        s.on('data', (d) => String(d).split('\n').filter(Boolean).forEach((l) => { const m = JSON.parse(l); if (m.cmd === 'cluster') events.push('cluster ' + m.on); }));
+    });
+    await new Promise((r) => cams.listen(process.env.SIDEVIEW_CAM_SOCK, r));
+    let handlers;
+    const ctx2 = { signals: { watch: (i, n, h) => { handlers = h; return Promise.resolve({ proxy: {}, available: true }); }, call: ctx.signals.call } };
+    let pauseSetting = true;
+    const make = () => new Camera({ ctx: ctx2, log: { info() {}, warn() {} }, pauseHud: () => pauseSetting });
+    let cam = make();
+    cam.start();
+    await sleep(100);
+    handlers.cameraProxyState('CAMERA_READY');
+    await sleep(600);
+    const unit = (application, perspective) => handlers.currentState({ application, mode: 'MODE_MOSAIK', perspective });
+    const since = () => events.splice(0).filter((e) => e !== 'cluster 0');
+    since();
+
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(60);
+    assert.deepStrictEqual(since(), ['hud 0', 'cluster 1']);
+    ok('signal: the HUD map off, then the camera on');
+
+    events.length = 0;
+    cam.set(null); await sleep(60);
+    assert.deepStrictEqual(events, ['cluster 0']);
+    await sleep(RESTORE_MS + 200);
+    assert.deepStrictEqual(since(), ['hud 1']);
+    assert.ok(!fs.existsSync(process.env.SIDEVIEW_HUD_FLAG));
+    ok('signal gone: the camera off at once, the HUD map back after it');
+
+    unit('DR_STANDBY', 3);
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(60);
+    cam.set(null); await sleep(300); cam.set('left'); await sleep(RESTORE_MS + 300);
+    assert.deepStrictEqual(since().filter((e) => e.indexOf('hud') === 0), ['hud 0']);
+    ok('blinking again at once: the HUD map stays off, no flapping');
+
+    // the renderer refuses the layer (the buffer not free yet): off and on again
+    events.length = 0;
+    tool.write(JSON.stringify({ ev: 'status', state: 'error', reason: 'too many video buffers on the display' }) + '\n');
+    await sleep(700);
+    assert.deepStrictEqual(events, ['cluster 0', 'cluster 1']);
+    assert.ok(cam.view().text.indexOf('too many video buffers') >= 0);
+    ok('a refused camera layer is asked again');
+    tool.write(JSON.stringify({ ev: 'status', state: 'showing' }) + '\n');
+
+    // the app stops while the map is paused
+    events.length = 0;
+    await cam.close(1500);
+    await sleep(100);                                      // the stand-in reads the command a tick later
+    assert.strictEqual(hud, 1, JSON.stringify(events));
+    ok('the app stopping gives the HUD map back');
+
+    // a HUD map the owner had off stays off
+    hud = 0; cam = make(); cam.start(); await sleep(700); handlers.cameraProxyState('CAMERA_READY'); await sleep(600); events.length = 0;
+    cam.set('right'); await sleep(60); unit('DR_ACTIVE', 4); await sleep(60);
+    cam.set(null); await sleep(RESTORE_MS + 200);
+    assert.deepStrictEqual(since(), ['cluster 1']);
+    assert.strictEqual(hud, 0);
+    ok('a HUD map that was off stays off');
+
+    // the Maps app holds the map tool: the camera does not wait for it
+    hud = 1; unit('DR_STANDBY', 4);
+    const holder = net.connect(process.env.SIDEVIEW_WOC_SOCK); await sleep(100); events.length = 0;
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(100);
+    assert.ok(events.indexOf('cluster 1') >= 0 && events.indexOf('hud 0') < 0);
+    holder.end(); await sleep(700);
+    assert.ok(events.indexOf('hud 0') >= 0);
+    ok('map tool in use: the camera goes on, the HUD map pauses once it is free');
+    cam.set(null); await sleep(RESTORE_MS + 300);
+    assert.strictEqual(hud, 1);
+
+    // a copy of the app killed while paused: the next start gives the map back
+    await cam.close(500);
+    hud = 0; fs.writeFileSync(process.env.SIDEVIEW_HUD_FLAG, '1');
+    cam = make(); await sleep(400);
+    assert.strictEqual(hud, 1);
+    ok('after a crash the HUD map comes back at the next start');
+    await cam.close(500);
+
+    // the switch off: the map tool is left alone
+    pauseSetting = false; events.length = 0; cam = make(); cam.start(); await sleep(700); handlers.cameraProxyState('CAMERA_READY'); await sleep(600); events.length = 0;
+    unit('DR_STANDBY', 3); cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(100);
+    assert.deepStrictEqual(since(), ['cluster 1']);
+    ok('switch off: the HUD map left alone');
+    await cam.close(500);
+    cams.close(); woc.close();
+}

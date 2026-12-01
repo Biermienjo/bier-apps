@@ -2,7 +2,7 @@
   "id": "amn_sideview",
   "title": "Bier View",
   "description": "The camera on the side you signal, on the instrument cluster, over Waze and Bier Cockpit: left signal, the left camera; right signal, the right camera; it stays 1.5 seconds after the signal stops; no signal or hazards, nothing. Place and size are set in the app. It starts with the car and runs in the background. It reads the turn signals from the car's light module and asks the car's camera unit for that side's camera (as Drive Recorder does). Needs a car with the 360 cameras (Surround View), and the Cluster renderer and Bier View Camera tools from the Store. No internet. Based on M850i-amn's Side View.",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "vendor": "amn",
   "requires": {
     "amn-sideview-cam": "0.3.0"
@@ -77,6 +77,12 @@
     {
       "key": "cluster",
       "label": "Camera on the cluster while signalling",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "pauseHud",
+      "label": "Pause the Waze map on the HUD while the camera shows",
       "type": "bool",
       "default": true
     },

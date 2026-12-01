@@ -40,7 +40,7 @@ const G = require('./kit/gauges');
 const fonts = require('./kit/fonts');
 const pack = require('./kit/pack');
 
-const VERSION = '0.6.2';
+const VERSION = '0.6.3';
 const W = 1600, H = 520;
 const LIGHT = ['de.bmw.infotainment.vehicle.Vehicle2', '1', 'statusLightStatus'];
 const BODY_LIGHT = ['de.bmw.body.Light', '1', ['StatusFunctionsIndicators', 'StatusFunctionsIndicators2']];
@@ -142,6 +142,7 @@ mgu.run({
             const camOn = () => settings.get('cluster') !== false;
             const place = () => camrect.rect(settings.get('camW'), settings.get('camX'), settings.get('camY'));
             const cam = new Camera({ ctx: ctx, log: log, enabled: camOn, night: () => settings.get('night') === true,
+                pauseHud: () => settings.get('pauseHud') !== false,
                 rect: () => camrect.text(place()), cookieFile: path.join(ctx.dataDir || __dirname, 'camera-cookie') });
             cam.start();
             let lastSide = null;
@@ -280,6 +281,7 @@ mgu.run({
                 const y = Ar.y, h = 52;
                 let x = x0;                               // no title pill: the car's header names the app
                 x += toggle(cv, 'tg_cluster', x, y, 'Camera on cluster', camOn(), () => settings.set('cluster', !camOn())) + 14;
+                x += toggle(cv, 'tg_hud', x, y, 'Pause HUD map', settings.get('pauseHud') !== false, () => settings.set('pauseHud', settings.get('pauseHud') === false)) + 14;
                 toggle(cv, 'tg_night', x, y, 'Night look', settings.get('night') === true, () => settings.set('night', settings.get('night') !== true));
             }
             function chips(cv, x0, y, right, items) {

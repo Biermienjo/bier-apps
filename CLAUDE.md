@@ -148,7 +148,11 @@ Patching files on the car is for trying things out; the lasting fix goes in this
   the layout parked. Switch "Keep screen frames this drive" on (it goes off when the car is no longer ready), have a
   route, aim for alerts, speed-limit signs and multi-lane exits. Check the kept count rises. Fetch as in "Frame
   collector" above, put the tar in Downloads (not in the repo) and say so.
-- [ ] **Emergency-braking recording** (wanted by Nathan). First on the car: does BMW's own Drive Recorder (option 6DR)
+- [ ] **Emergency-braking recording** (wanted by Nathan). Parked, in iDrive: find the Drive Recorder settings (sources
+  say Car > Settings > Driver assistance > Drive Recorder, or Settings > Drive Recorder), switch recording allowed
+  and automatic recording on (and "before the event" if offered), send a photo; check again after a software update.
+  Never brake hard on purpose to test. Then send the output of the command below. Mind Belgian dashcam privacy rules.
+  First on the car: does BMW's own Drive Recorder (option 6DR)
   already save on hard braking with automatic recording on? BMW names accidents; braking only in unofficial sources.
   If not: signals seen in open apps are `longitudinalAccelerationCentreOfGravity` and `statusBrakingDriver`; no open
   code found that makes an app save a clip. Next, read-only on the car:

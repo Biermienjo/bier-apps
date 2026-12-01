@@ -301,3 +301,5 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
 
 
 0.14.6: `mapHostMode` `oem_size`: hosted rectangle at BMW's map window size (panel x 500-1400, y 108-568, plus mapExtendLeft), no mask. Nathan asked for it after FullView/Lite missed. Not tried on the car.
+
+0.14.7: dropped `oem_size` (rectangle, not what Nathan wants: the slanted OEM window shape). Instead setting `mapMaskShape` (1/2/3 = cluster-render mask_mode on FullView's rectangle, + mapExtendLeft) so Nathan can photograph each shape in the car. mask 3 gave an oval in 0.14.3; 2 and 1 untested against his green line.

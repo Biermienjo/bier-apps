@@ -196,6 +196,9 @@ module.exports = {
         "setting": "mapHostMode"
       },
       {
+        "setting": "mapMaskShape"
+      },
+      {
         "setting": "mapExtendLeft"
       },
       {

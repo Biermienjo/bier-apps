@@ -13,7 +13,7 @@ with the fixes this car needs.
 
 | App | Version | Was | From | What is different here |
 | --- | --- | --- | --- | --- |
-| **Bier Cockpit** | 0.14.6 | Cockpit+ | [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0) | English menus; FullView map part 1632 x 660 so waze-on-cluster can send packed updates; FullView can be widened to the left |
+| **Bier Cockpit** | 0.14.7 | Cockpit+ | [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0) | English menus; FullView map part 1632 x 660 so waze-on-cluster can send packed updates; FullView can be widened to the left |
 | **Bier Map** | 0.8.0 | Maps on cluster | [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps) (GPL-3.0-or-later) | 0.8.0: its controls on one screen in the Bier style (the map code unchanged); two taps to patch or restart |
 | **Bier Route** | 0.7.4 | Waze ETA iOS | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | Cluster overlays anywhere on the 1920 x 720 panel, sizes up to 200 % |
 | **Bier Route Reader** (tool) | 0.5.3 | Waze CarPlay Reader | metil31 | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it |

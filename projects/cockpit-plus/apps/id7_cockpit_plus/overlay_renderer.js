@@ -792,12 +792,6 @@ class OverlayRenderer {
         const dstH = 668;
         const ext = Math.max(0, Math.min(200, Math.round(Number(this.mapExtendLeft) || 0)));
         const srcH = Math.max(32, Math.min(ms.h, Math.floor((ms.h * dstH) / 720) & ~7));
-        if (this.mapOem) {
-            // 0.14.6: BMW's own map window, as measured on Nathan's photo (panel x 500-1400, y 108-568), plus `ext` to the
-            // left; the map picture is squeezed into that rectangle, no mask
-            const x0 = 500 - ext, y0 = 108, w = 1400 - x0, h = 460;
-            return { target: 'map', x: x0, y: y0, w, h, src_x: 0, src_y: 0, src_w: ms.w, src_h: Math.max(32, Math.min(ms.h, Math.floor(ms.h * h / 720 * 1.5) & ~7)), shown: 1 };
-        }
         return {
             target: 'map',
             // 0.14.5: the mask belongs to this rectangle, so widen the rectangle to the left only: the left edge of
@@ -824,7 +818,7 @@ class OverlayRenderer {
         let maskModeNum = 0;
         if (canShaderHost && cleanMode === 'fullview_dials') {
             effectiveMode = 'fullview_dials';
-            maskModeNum = (this.crHostMask && !this.mapOem) ? 1 : 0;
+            maskModeNum = this.crHostMask ? (this.mapMaskShape || 1) : 0;
         }
         this.hostModeActive = effectiveMode;
 
@@ -836,7 +830,7 @@ class OverlayRenderer {
         this.bezelMaskMode = maskModeNum === 1 ? 'dials' : (maskModeNum === 2 ? 'center' : (maskModeNum === 3 ? 'standby' : 'off'));
         if (!this.cr) return;
 
-        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (Number(this.mapExtendLeft) || 0) + (this.mapOem ? 'o' : '');
+        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (Number(this.mapExtendLeft) || 0) + 'm' + (this.mapMaskShape || 1);
         if (key === this.hostConfigKey) return;
         this.hostConfigKey = key;
 
@@ -1094,7 +1088,8 @@ class OverlayRenderer {
         const lanesOn = Boolean((hn && hn.hasLanes) || t.navHasLanes);
 
         this._readClusterRenderStatus(now);
-        this.mapOem = s.mapHostMode === 'oem_size';
+        // 0.14.7: cluster-render's three mask shapes, picked in the car: 1 FullView, 2 Center (with the pocket for BMW's speed), 3 standby contour
+        this.mapMaskShape = [1, 2, 3].includes(Number(s.mapMaskShape)) ? Number(s.mapMaskShape) : 1;
         this.mapExtendLeft = Number(s.mapExtendLeft);
         if (!Number.isFinite(this.mapExtendLeft)) this.mapExtendLeft = 70;
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')

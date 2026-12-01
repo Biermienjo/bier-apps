@@ -143,4 +143,9 @@ Patching files on the car is for trying things out; the lasting fix goes in this
     positions (this car's sign has a purple rim); Bier Route does not ask for it or draw it yet.
   - Lane guidance: `readLanes` and `drawLanes` exist (fullscreen layout only), not calibrated for this car.
   - Arrival time from `ProjectedModeGuiding.waypoints` when the screen cannot be read (the item above).
+- [ ] **Test the frame collector** (Bier Route 0.4.0 and its reader). Best two separate rides, fetching the frames after
+  each (only about 22 minutes are kept): one with Waze full screen (lanes are only read there), one split screen. Change
+  the layout parked. Switch "Keep screen frames this drive" on (it goes off when the car is no longer ready), have a
+  route, aim for alerts, speed-limit signs and multi-lane exits. Check the kept count rises. Fetch as in "Frame
+  collector" above, put the tar in Downloads (not in the repo) and say so.
 

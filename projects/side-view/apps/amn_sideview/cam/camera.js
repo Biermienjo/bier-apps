@@ -69,6 +69,7 @@ class Camera {
         this.rect = o.rect || (() => null); this.sentRect = null;     // 0.6.0: "X,Y,W,H" on the cluster panel
         // 0.6.3: the HUD's Waze map out of the way while the camera shows (two videos at most on the displays)
         this.pauseHud = o.pauseHud || (() => true); this.retry = null;
+        this.onPicture = o.onPicture || (() => {}); this.picture = null;   // 0.7.0: the frame goes with the picture
         this.hud = new HudPause({ log: o.log, onChange: () => this._cluster() });
     }
 
@@ -190,7 +191,18 @@ class Camera {
             if (this.mismatchAt && this.clusterOn !== '1' ) on = false;     // never switched on before the unit shows ours
         }
         const v = on ? '1' : '0';
-        if (v !== this.clusterOn && this._send({ cmd: 'cluster', on: v })) this.clusterOn = v;
+        if (v !== this.clusterOn && this._send({ cmd: 'cluster', on: v })) {
+            this.clusterOn = v;
+            this.heard = false;                              // a status from before is of the layer before
+        }
+        this._picture();
+    }
+    /** 'left' | 'right' while that camera's picture is on the cluster, else null; told on change. */
+    _picture() {
+        const p = this.clusterOn === '1' && this.sockUp && this.heard && this.tool && this.tool.state === 'showing' ? this.want : null;
+        if (p === this.picture) return;
+        this.picture = p;
+        try { this.onPicture(p); } catch (e) { this.log.warn('camera: picture ' + errText(e)); }
     }
     /** The unit shows the view last asked (currentState: DR_ACTIVE and its perspective). */
     _confirmed() {
@@ -290,8 +302,9 @@ class Camera {
                 try { m = JSON.parse(line); } catch (e) { continue; }
                 if (m && m.ev === 'status') {
                     if (!this.tool || this.tool.state !== m.state) this.log.info('camera tool: ' + m.state + (m.reason ? ' (' + m.reason + ')' : ''));
-                    this.tool = m; this.toolAt = Date.now();
+                    this.tool = m; this.toolAt = Date.now(); this.heard = true;
                     if (m.state === 'error' && this.clusterOn === '1') this._refused();
+                    this._picture();
                 } else if (m && m.ev === 'log' && /warn|error|stream|decod|avb/i.test(String(m.line))) this.log.info('camera tool log: ' + String(m.line).slice(0, 200));
             }
         });
@@ -299,6 +312,7 @@ class Camera {
             if (this.sock !== s) return;
             if (this.sockUp || !this.sockErr) this.log.info('camera tool: ' + why);
             this.sock = null; this.sockUp = false; this.sockErr = why; this.tool = null;
+            this.clusterOn = null; this._picture();
         };
         s.on('error', (e) => gone(e.code === 'ENOENT' ? 'not installed' : e.code === 'ECONNREFUSED' ? 'not running' : errText(e)));
         s.on('close', () => gone(this.sockErr || 'closed'));

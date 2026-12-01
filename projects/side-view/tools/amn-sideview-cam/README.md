@@ -12,7 +12,7 @@ For the app **Side View**: while you signal, the left (or right) camera in the i
 ## Changed in this repo (0.3.0, Biermienjo/bier-apps)
 
 The picture goes to the whole-cluster `panel` target instead of the map slot, in the top layer class (`alert`,
-z 1000), so it is over Waze in Cockpit+'s FullView and over Cockpit+'s widgets. A control command
+z 990, under Bier View's frame at 1000), so it is over Waze in Cockpit+'s FullView and over Cockpit+'s widgets. A control command
 `{"cmd":"rect","rect":"X,Y,W,H"}` moves and sizes it while it runs (`vendor/woc/src/main.cpp`, `map_feed.*`,
 `map_feeds.*`).
 

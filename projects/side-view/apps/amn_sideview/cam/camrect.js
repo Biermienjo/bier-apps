@@ -8,15 +8,16 @@ const CX = 960, CY = 300;                         // the default centre
 const MIN_W = 480, MAX_W = 1440, W_STEP = 32;     // steps of 32 keep width and height whole multiples of 4
 const DEF_W = 800;
 const MOVE = 10;                                  // px per arrow press
+const PAD = 14, BAR = 56;                         // the frame around the camera (camframe.js): its edge and bottom bar
 
 const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const width = (w) => clamp(MIN_W + Math.round((num(w, DEF_W) - MIN_W) / W_STEP) * W_STEP, MIN_W, MAX_W);
 
-/** { x, y, w, h } on the panel, always inside it. */
+/** The camera's { x, y, w, h } on the panel, its frame always inside it. */
 function rect(w, dx, dy) {
     const cw = width(w), ch = cw * 3 / 8;
-    return { x: clamp(CX - cw / 2 + Math.round(num(dx, 0)), 0, PANEL_W - cw), y: clamp(CY - ch / 2 + Math.round(num(dy, 0)), 0, PANEL_H - ch), w: cw, h: ch };
+    return { x: clamp(CX - cw / 2 + Math.round(num(dx, 0)), PAD, PANEL_W - cw - PAD), y: clamp(CY - ch / 2 + Math.round(num(dy, 0)), PAD, PANEL_H - ch - BAR), w: cw, h: ch };
 }
 /** The move after one arrow press (sx, sy: -1, 0, 1), stopped at the panel's edges so a press back moves at once. */
 function move(w, dx, dy, sx, sy) {
@@ -28,4 +29,4 @@ const widthAt = (f) => width(MIN_W + clamp(f, 0, 1) * (MAX_W - MIN_W));
 const fraction = (w) => (width(w) - MIN_W) / (MAX_W - MIN_W);
 const text = (r) => r.x + ',' + r.y + ',' + r.w + ',' + r.h;
 
-module.exports = { rect, move, width, widthAt, fraction, text, DEF_W, MIN_W, MAX_W, W_STEP, MOVE, PANEL_W, PANEL_H };
+module.exports = { PAD, BAR, rect, move, width, widthAt, fraction, text, DEF_W, MIN_W, MAX_W, W_STEP, MOVE, PANEL_W, PANEL_H };

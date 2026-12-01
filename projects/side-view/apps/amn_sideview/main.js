@@ -30,6 +30,7 @@ const { Turn, CAPTURE_MS } = require('./turn');
 // 0.2.0: the turn signals straight from the light module (de.bmw.body.Light); the taught light status is the fallback
 const { Indicators } = require('./indicators');
 const camrect = require('./camrect');
+const { CamFrame } = require('./camframe');
 const camprobe = require('./camprobe');
 const { Camera } = require('./camera');
 // 0.5.0: the screen in IPTV's design (full screen: its rail, pills and cards), Inter as in HUD and IPTV
@@ -40,7 +41,7 @@ const G = require('./kit/gauges');
 const fonts = require('./kit/fonts');
 const pack = require('./kit/pack');
 
-const VERSION = '0.6.3';
+const VERSION = '0.7.0';
 const W = 1600, H = 520;
 const LIGHT = ['de.bmw.infotainment.vehicle.Vehicle2', '1', 'statusLightStatus'];
 const BODY_LIGHT = ['de.bmw.body.Light', '1', ['StatusFunctionsIndicators', 'StatusFunctionsIndicators2']];
@@ -143,7 +144,10 @@ mgu.run({
             const place = () => camrect.rect(settings.get('camW'), settings.get('camX'), settings.get('camY'));
             const cam = new Camera({ ctx: ctx, log: log, enabled: camOn, night: () => settings.get('night') === true,
                 pauseHud: () => settings.get('pauseHud') !== false,
+                onPicture: (side) => frame.show(settings.get('frame') !== false ? side : null),
                 rect: () => camrect.text(place()), cookieFile: path.join(ctx.dataDir || __dirname, 'camera-cookie') });
+            // 0.7.0: the Bier frame around the picture
+            const frame = new CamFrame({ log: log, app: 'amn_sideview', font: () => B });
             cam.start();
             let lastSide = null;
             const update = guard('update', () => {
@@ -152,6 +156,7 @@ mgu.run({
                 if (test && now < test.until) side = test.side; else test = null;
                 if (side !== lastSide) { log.info('side: ' + (side || 'none')); lastSide = side; }
                 cam.set(side);
+                if (camOn() && settings.get('frame') !== false) frame.place(place()); else frame.show(null);
             });
             onSignal = update;                           // 0.6.0: a signal acted on as it arrives
             setInterval(guard('tick', () => {
@@ -169,12 +174,13 @@ mgu.run({
             const stop = (why) => {
                 if (stopping) return; stopping = true;
                 log.info('stopping (' + why + '): giving the camera back');
+                try { frame.close(); } catch (e) { /* closing */ }
                 cam.close(2000).then(() => process.exit(0), () => process.exit(0));
             };
             process.once('SIGTERM', () => stop('SIGTERM'));
             process.once('SIGINT', () => stop('SIGINT'));
             process.once('SIGHUP', () => stop('SIGHUP'));
-            process.once('exit', () => { try { cam.close(); } catch (e) { /* closing */ } });
+            process.once('exit', () => { try { cam.close(); } catch (e) { /* closing */ } try { frame.close(); } catch (e) { /* closing */ } });
 
             /* ---------- the buttons ---------- */
             const teach = (which, label) => guard(which, () => {

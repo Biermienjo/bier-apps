@@ -171,7 +171,7 @@ void MapFeed::make_layer()
     /* amn-sideview-cam 0.3.0: the camera goes over everything else drawn on
      * its target (Waze in Cockpit+'s FullView and Cockpit+'s widgets) */
     lo_.klass = "alert";
-    lo_.z = 1000;
+    lo_.z = 990;   /* 0.3.2: under the app's frame (alert z 1000) */
     /* the map takes the slot back from the stock map; in a host's scene
      * the scene's owner decides that */
     lo_.contend = !hosted();

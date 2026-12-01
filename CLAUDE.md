@@ -69,7 +69,9 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
   old tool has to be removed on the car first.
 - The displays hold two videos (cluster-render). Waze on cluster and HUD plus Bier View's camera is three: the camera
   was refused ("too many video buffers"). Bier View 0.6.3 pauses the HUD map while it shows (`cam/hudpause.js`);
-  not yet tried on the car.
+  tried on the car: works (1 Dec 2026).
+- Bier View 0.7.0 draws its frame as image layers (`cluster/camframe.js`, alert z 1000) over the video (z 990).
+  The frame is not yet tried on the car.
 - Shortcut buttons 1-8: highlight the app in BMW's app list without opening it, then hold the button.
 - `oap_12237` is Bier Route on this car (not Cockpit+, as said below).
 

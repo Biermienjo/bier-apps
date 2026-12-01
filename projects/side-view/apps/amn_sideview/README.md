@@ -6,6 +6,8 @@ The camera on the side you signal, on the instrument cluster, over Waze and Cock
 - **Signal off:** it goes 1.5 s later (Settings: 1 to 4 s). **No signal and hazards:** nothing.
 - **Position:** arrows move it 10 px per press, the slider (or - and +) sets its size, Reset puts back 800 x 300 over
   the middle of the map. Each change shows the camera for 8 s.
+- **Frame:** a graphite card with rounded corners around the picture; under it the signalled side and the three
+  stripes (setting "The Bier frame around the camera"). It is drawn as still images over the video.
 - It is drawn over everything on the cluster that apps draw, so a large or moved picture can cover the speed or the
   gear while you signal.
 - **HUD map:** the displays hold two videos at most. With Waze on the cluster and on the HUD the camera is refused,

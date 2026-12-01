@@ -17,6 +17,15 @@ process.env.SIDEVIEW_HUD_FLAG = path.join(dir, 'hud-paused');
 const camrect = require(APP + '/cam/camrect');
 const { Indicators } = require(APP + '/signal/indicators');
 const { Camera } = require(APP + '/cam/camera');
+// camframe.js asks for the kit and camrect as the installed app lays them out (side by side)
+const Module = require('module');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (req, ...rest) {
+    if (req === './kit/canvas' || req === './kit/cluster_render') req = path.join(APP, '../../kit/runtime', req.slice(6));
+    if (req === './camrect') req = APP + '/cam/camrect';
+    return resolve.call(this, req, ...rest);
+};
+const { CamFrame, draw, strips } = require(APP + '/cluster/camframe');
 
 const ok = (name) => console.log('ok  ' + name);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,11 +39,12 @@ assert.strictEqual(camrect.rect(800, 10, -10).y, 140);
 for (const w of [0, 481, 799, 1440, 99999]) {
     for (const d of [-5000, 0, 5000]) {
         const r = camrect.rect(w, d, d);
-        assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 1920 && r.y + r.h <= 720 && r.w % 4 === 0 && r.h % 4 === 0, JSON.stringify(r));
+        assert.ok(r.x >= camrect.PAD && r.y >= camrect.PAD && r.x + r.w + camrect.PAD <= 1920 && r.y + r.h + camrect.BAR <= 720 &&
+            r.w % 4 === 0 && r.h % 4 === 0, JSON.stringify(r));      // the frame inside the panel too
     }
 }
 let m = camrect.move(800, 5000, 0, 1, 0);                 // against the right edge
-assert.strictEqual(camrect.rect(800, camrect.move(800, m.dx, m.dy, -1, 0).dx, 0).x, 1920 - 800 - 10);
+assert.strictEqual(camrect.rect(800, camrect.move(800, m.dx, m.dy, -1, 0).dx, 0).x, 1920 - 800 - camrect.PAD - 10);
 ok('camera place: default, moves of 10 px, always inside the cluster');
 
 // the signals: held 1.5 s, nothing for hazards
@@ -221,5 +231,69 @@ async function hudTests(ctx) {
     assert.deepStrictEqual(since(), ['cluster 1']);
     ok('switch off: the HUD map left alone');
     await cam.close(500);
+
+    // the frame follows the picture: on when the tool shows it, off the moment the camera is asked off
+    const pictures = [];
+    hud = 0; cam = new Camera({ ctx: ctx2, log: { info() {}, warn() {} }, onPicture: (s) => pictures.push(s) });
+    cam.start(); await sleep(700); handlers.cameraProxyState('CAMERA_READY'); await sleep(600);
+    unit('DR_STANDBY', 3); cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(100);
+    assert.deepStrictEqual(pictures, []);
+    tool.write(JSON.stringify({ ev: 'status', state: 'showing' }) + '\n'); await sleep(60);
+    cam.set(null); await sleep(30);
+    assert.deepStrictEqual(pictures, ['left', null]);
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(60);
+    assert.deepStrictEqual(pictures, ['left', null], 'an old "showing" does not bring the frame back');
+    ok('frame: with the picture, gone with it');
+    await cam.close(500);
     cams.close(); woc.close();
+    frameTests();
+}
+
+function frameTests() {
+    const r = { x: 560, y: 150, w: 800, h: 300 };
+    const img = draw(r, 'left', null);
+    const alpha = (x, y) => img.d[(y * img.w + x) * 4 + 3];
+    assert.strictEqual(alpha(414, 164), 0, 'the picture is clear');
+    assert.strictEqual(alpha(0, 0), 0, 'the card has round corners');
+    assert.strictEqual(alpha(15, 15), 255, "the video's square corner is covered");
+    assert.strictEqual(alpha(414, 340), 255, 'the bar is solid');
+    // the four strips leave out only clear pixels
+    const parts = Object.keys(strips(r)).map((k) => strips(r)[k]);
+    for (let y = 0; y < img.h; y++) {
+        for (let x = 0; x < img.w; x++) {
+            const n = parts.filter((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h).length;
+            assert.ok(n === 1 || (n === 0 && alpha(x, y) === 0), x + ',' + y + ' in ' + n);
+        }
+    }
+    ok('frame: clear window, covered corners, strips complete');
+
+    const calls = [], handlers = {};
+    let ref = 0;
+    class Fake {
+        on(e, f) { handlers[e] = f; }
+        connect() { handlers.ready(); }
+        image(o) { calls.push(['image', o]); return ++ref; }
+        pixels(id, rects, d) { calls.push(['pixels', id, d.length]); }
+        set(id, o) { calls.push(['set', id, o.visible]); }
+        drop(id) { calls.push(['drop', id]); }
+        close() {}
+    }
+    const f = new CamFrame({ log: { warn: (m) => { throw new Error(m); } }, app: 'x', load: () => ({ ClusterRender: Fake }) });
+    f.place(r);
+    const made = calls.filter((c) => c[0] === 'image').map((c) => c[1]);
+    assert.strictEqual(made.length, 4);
+    made.forEach((o) => assert.ok(o.target === 'panel' && o.klass === 'alert' && o.z === 1000 && o.visible === false && o.iw === o.w && o.ih === o.h &&
+        o.x >= 0 && o.y >= 0 && o.x + o.w <= 1920 && o.y + o.h <= 720, JSON.stringify(o)));
+    calls.length = 0; f.show('left');
+    assert.ok(calls.length === 4 && calls.every((c) => c[0] === 'set' && c[2] === true), 'left was sent ahead');
+    calls.length = 0; f.show('right');
+    assert.strictEqual(calls.filter((c) => c[0] === 'pixels').length, 1, 'only the bar is sent again');
+    calls.length = 0; f.show(null);
+    assert.ok(calls.every((c) => c[0] === 'set' && c[2] === false));
+    calls.length = 0; f.place(r);
+    assert.ok(calls.every((c) => c[0] === 'set'), 'the same place: nothing made again');
+    calls.length = 0; f.place({ x: 570, y: 150, w: 800, h: 300 });
+    assert.strictEqual(calls.filter((c) => c[0] === 'drop').length, 4);
+    ok('frame: sent ahead, shown at once, made again only when moved');
+    f.close();
 }

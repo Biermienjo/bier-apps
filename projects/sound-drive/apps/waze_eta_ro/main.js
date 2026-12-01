@@ -7,7 +7,8 @@ const { ScaledCanvas } = require('./kit/canvas');
 const { ClusterRender } = require('./cluster_render_client');
 const { PANEL, CENTER, ORIGIN, hasPanel } = require('./kit/cluster-panel');
 const { displayPreview } = require('./kit/display-preview');
-const { menuLanguage } = require('./kit/menu-language');
+const G = require('./kit/gauges');
+const { createScreen } = require('./screen');
 const { watchRetry } = require('./kit/watch-retry');
 const speedCard = require('./limit_card');
 
@@ -29,7 +30,6 @@ const PARTS = [
     { row: 'WE_LH', enabled: 'limitHud', keys: ['limitHudX', 'limitHudY', 'limitHudSize'], base: [260, 330], target: 'hud', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
     { row: 'WE_LC', enabled: 'limitCluster', keys: ['limitClusterX', 'limitClusterY', 'limitClusterSize'], base: [200, 330], target: 'panel', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
 ];
-const MOVES = { LEFT: [0, -10], RIGHT: [0, 10], UP: [1, -10], DOWN: [1, 10] };
 const STATUS = {
     idle: ['Waiting for reader', 'Asteapta cititorul'], hidden: ['Waiting for CarPlay', 'Asteapta ecranul CarPlay'],
     waiting: ['Waiting for the next frame', 'Asteapta urmatorul cadru'],
@@ -385,98 +385,34 @@ function background({ app, settings, signals, log }) {
     return { refresh, preview, clearFrames, keptFrames, snapshot: () => ({ data, ready, frames, speed: Date.now() - speedAt < SPEED_MAX_AGE ? speed : null, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
 }
 
+// 0.6.0: the screen in the Bier style (screen.js). The bar buttons only matter where the screen takes no touch.
+const BAR = { BTN_ARRIVAL: ['WE', 'WE_CL'], BTN_TURNS: ['WE_TH', 'WE_TC'], BTN_SPEED: ['WE_LH', 'WE_LC'] };
+
 function start(ctx) {
-    const { app, ui, settings, background } = ctx;
-    const language = menuLanguage(ctx), { t } = language;
+    const { app, ui, settings, background, log } = ctx;
     const samples = PARTS.map(part => (part.limit ? [DEMO_LIMIT] : part.turn ? DEMO_TURNS : [DEMO_ETA]).map(value => ({ part, value })));
-    const selected = () => background && background.preview.selected();
-    const adjustable = part => settings.get(part.enabled) || selected() && selected().part === part;
-    const shown = new Map();
-    const set = (key, value) => { if (settings.get(key) !== value) settings.set(key, value); };
-    function show(method, id, value) {
-        const key = method + id;
-        if (shown.get(key) === value) return;
-        shown.set(key, value); ui[method](id, value);
+    const screen = createScreen({ settings, background, parts: PARTS, sizes: SIZE, samples, bounds, position, stepOf, etaLabel,
+        statusText: code => (STATUS[code] || STATUS.idle)[0] });
+    for (const [id, rows] of Object.entries(BAR)) {
+        try { ctx.hideButton(id); } catch (error) { /* older kit */ }
+        // both screens of this kind on, or both off
+        ui.onClick(id, () => {
+            const mine = PARTS.filter(part => rows.indexOf(part.row) >= 0);
+            const on = !mine.some(part => settings.get(part.enabled));
+            mine.forEach(part => { if (settings.get(part.enabled) !== on) settings.set(part.enabled, on); });
+        });
     }
-    const sections = PARTS.map(part => ({ part, slider: ui.comp(part.row + '_SIZE') }));
-    for (const [index, { part, slider }] of sections.entries()) {
-        const { row, enabled, keys, base } = part;
-        for (const [sampleIndex, sample] of samples[index].entries()) {
-            ui.onClick(row + '_DEMO' + sampleIndex, () => {
-                if (!background || !background.snapshot().ready) return;
-                background.preview.toggle(sample);
-                render();
-            });
-        }
-        ui.onClick(row + '_ON', () => set(enabled, !settings.get(enabled)));
-        for (const [direction, [axis, delta]] of Object.entries(MOVES)) {
-            ui.onClick(row + '_' + direction, () => {
-                const [min, max] = bounds(settings, part, axis), next = position(settings, part, axis) + delta;
-                if (adjustable(part) && next >= min && next <= max) set(keys[axis], next);
-            });
-        }
-        ui.onClick(row + '_RESET', () => { if (adjustable(part)) { set(keys[0], base[0]); set(keys[1], base[1]); } });
-        if (slider && slider.on) slider.on('changed', step => { if (adjustable(part) && SIZE[step]) set(keys[2], step); });
-    }
-    function render() {
-        if (!ui.isVisible('MAIN')) return;
-        const state = background ? background.snapshot() : { data: {}, ready: false };
-        if (language.render()) shown.clear();
-        const { data } = state;
-        const detail = DETAILS[data.captureDetail];
-        const diagnostic = detail ? t(...detail) : String(data.captureDetail || '').replace(/^exit:/, t('Code ', 'Cod ')).replace(' bytes', t(' bytes', ' octeti'));
-        const any = PARTS.some(part => settings.get(part.enabled));
-        const status = !any ? t('Display disabled', 'Afisare dezactivata') : !state.ready ? t('Waiting for READY', 'Asteapta starea READY') :
-            t(...(STATUS[data.code] || STATUS.idle)) + (diagnostic ? ' · ' + diagnostic : '');
-        show('text', 'WE_STATUS', status);
-        show('checked', 'WE_COLLECT', !!settings.get('collect'));
-        const kept = state.frames;
-        show('text', 'WE_COLLECT_STATUS', kept ? kept.count + t(' frames · ', ' cadre · ') + kept.mb + ' MB' + (kept.note ? ' · ' + kept.note : '') :
-            t('Kept frames · —', 'Cadre salvate · —'));
-        show('enabled', 'WE_COLLECT_CLEAR', !settings.get('collect'));
-        show('text', 'WE_ETA', data.eta ? etaLabel(data.eta) : t('Estimated arrival', 'Sosire estimata') + ' · —');
-        const shownLimit = data.limit ? speedCard.limitValue(data.limit.kmh, state.speed) : null;
-        show('text', 'WE_LIMIT_STATUS', t('Limit read', 'Limita citita') + ' · ' + (data.limit ? data.limit.kmh + ' km/u' : '—') +
-            (shownLimit && shownLimit.speed !== null ? t(' · your speed ', ' · viteza ') + shownLimit.speed : ''));
-        show('text', 'WE_MAP_STATUS', state.clusterVisible ? t('Waze overlay on cluster', 'Afisaj Waze pe bord') :
-            t('Waiting for cluster overlay', 'Asteapta afisajul pe bord'));
-        show('text', 'WE_DEMO_STATUS', background && background.preview.current() ?
-            t('Demo active', 'Demo activ') : t('Demo requires READY and standstill', 'Demo disponibil in READY cu masina oprita'));
-        show('enabled', 'WE_DEMO_STOP', !!selected());
-        for (const { part, slider } of sections) {
-            const { row } = part, enabled = !!adjustable(part), step = stepOf(settings, part);
-            show('checked', row + '_ON', !!settings.get(part.enabled));
-            show('text', row + '_POS', t('Position · ', 'Pozitie · ') + position(settings, part, 0) + ', ' + position(settings, part, 1) + ' px');
-            for (const [direction, [axis, delta]] of Object.entries(MOVES)) {
-                const [min, max] = bounds(settings, part, axis), next = position(settings, part, axis) + delta;
-                show('enabled', row + '_' + direction, enabled && next >= min && next <= max);
-            }
-            show('enabled', row + '_SIZE', enabled);
-            show('enabled', row + '_RESET', enabled);
-            if (shown.get(row + ':step') !== step) {
-                shown.set(row + ':step', step);
-                ui.cells(row + '_SIZE', 0, { TextDescription: t('Size · ', 'Marime · ') + SIZE[step] + '%' });
-                if (slider && slider.setStepValue) slider.setStepValue(step);
-                else ui.cells(row + '_SIZE', 0, { Value: step });
-            }
-        }
-    }
-    function stopDemo() {
-        if (background) background.preview.stop();
-    }
-    ui.onClick('WE_DEMO_STOP', () => { stopDemo(); render(); });
-    ui.onClick('WE_COLLECT', () => set('collect', !settings.get('collect')));
-    ui.onClick('WE_COLLECT_CLEAR', () => { if (background && !settings.get('collect')) background.clearFrames(); });
-    let timer;
-    function visible(open) {
-        clearInterval(timer);
-        if (open) { shown.clear(); if (background) background.keptFrames(); render(); timer = setInterval(render, 1000); }
-        else stopDemo();
-    }
-    ui.onVisible((name, open) => { if (name === 'MAIN') visible(open); });
-    settings.onChange(render);
-    app.on('shutdown', () => visible(false));
-    visible(ui.isVisible('MAIN'));
+    // a demo never runs on behind a closed screen
+    ui.onVisible((name, open) => { if (name === 'MAIN' && !open) screen.act.stopDemo(); });
+    app.on('shutdown', screen.act.stopDemo);
+    ctx.loop('MAIN', 4, async () => {
+        try {
+            const cv = ctx.canvas(1600, 520);
+            if (cv.chrome) G.frame(cv, ctx.theme(), ['Bier Route'], 0, []);
+            screen.draw(cv);
+            await ui.image('MAIN_GFX', cv);
+        } catch (error) { log.error('draw: ' + (error && error.stack || error)); }
+    });
 }
 
 mgu.run({ background, start });

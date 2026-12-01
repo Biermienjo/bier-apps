@@ -128,8 +128,9 @@ always keep some speed in view. Test: `node test/cockpit/black-boxes.test.js`.
 Nathan wants every app in Bier View's style: clear, friendly, very customisable. Shared look:
 `projects/sound-drive/kit/runtime/bierui.js` (rail, switches, cards, steppers, chips; targets keyed so focus stays)
 with `fullscreen.js` (from M850i-amn's kit, MIT). Done: Bier View, Bier Heat 0.3.0 (touch works on the car) and Bier
-Cockpit 0.12.1 (`bier_shell.js` / `bier_menu.js`, not tried on the car; the kit's Settings list is the fallback; test:
-`node test/cockpit/screen.test.js`). bierui.js is copied in both kits: keep them the same. To do: Bier Route, then Bier Map (an upstream source package without a drawing
+Bier Route 0.6.0 (`apps/waze_eta_ro/screen.js`, not tried on
+the car; test `node test/waze-eta-reader/screen.test.js`). Cockpit 0.12.1 (`bier_shell.js` / `bier_menu.js`, not tried on the car; the kit's Settings list is the fallback; test:
+`node test/cockpit/screen.test.js`). bierui.js is copied in both kits: keep them the same. To do: Bier Map (an upstream source package without a drawing
 kit). Bier Cockpit 0.11.0 moves each readout on its own (`element_offsets.js`); test:
 `node test/cockpit/element-offsets.test.js`. 0.13.0: Move readouts has an Example button (`demo_readouts.js`: car ahead,
 turn, road, arrival time; only standing still, 2 minutes; test `node test/cockpit/demo-readouts.test.js`).

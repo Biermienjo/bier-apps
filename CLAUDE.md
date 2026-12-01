@@ -195,7 +195,15 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   cheap, about 3 ms a tick (every 250 ms) and 0.06 MB/s of pixels, 13 layers; so the map's smoothness is probably not
   Cockpit's drawing but the map stream (waze-on-cluster / cluster-render, packing) or CPU contention (UDS polls every
   260 / 350 / 420 ms, the 50 ms lane timer): the car's numbers decide (commands below). The cluster-panel path and the
-  GPU speed digits could not be measured off-car. On the car,
+  GPU speed digits could not be measured off-car.
+  Car numbers (1 Dec 2026, FullView, Waze over CarPlay, driving; waze-on-cluster log and cluster-render status):
+  the decoder takes ~1806 frames a minute (30 a second, no losses), but only 163-217 of them "changed" a minute
+  (about 3.5 a second); cluster-render: 7818 frames through the map layer's buffer, 1586 sent, 5531 "within
+  threshold" (identical to the last), 711 superseded, 2054 budget holds, 258 KB per sent frame, ~1 MB/s of a 5.5 MB/s
+  cap. So the picture Waze sends over CarPlay changes only 3-4 times a second: the choppiness is the source, not
+  Cockpit's drawing or the upload cap. To confirm: the same log with Apple Maps navigating on CarPlay instead (its
+  "changed" per minute should be far higher). Slow start: render up 20:33:20, phone's stream 20:33:46, Cockpit hosting
+  the map on the panel at 20:34:30 (44 s after the stream). On the car,
   parked to set up: check Bier Cockpit 0.9.24 is installed; compare FullView with Pure Stock Map; try FullView with
   the HUD map off. After a ride (not while driving), in Phone Terminal, and send the output:
   - `grep -E -i "packed|multiple of 4|in the last minute|waze:" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 25`

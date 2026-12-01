@@ -36,3 +36,20 @@ Object.keys(PADS).forEach((p) => {
 });
 Object.keys(PARENT).forEach((p) => assert.ok(MENU[p] && RAIL.some((r) => r[0] === PARENT[p]), p));
 console.log('ok   every old menu row has its place on the new screen');
+
+// The screen is recorded for the car's renderer, which reads a font's baked glyphs. Cockpit swaps the kit's fonts
+// for vector ones at start (empty glyph list, drawn per letter), so the recorder must keep its own.
+const fonts = require(path.join(KIT, 'fonts'));
+const record = require(path.join(KIT, 'record'));
+const bmwFont = require(APP + '/bmw_font');
+bmwFont.installStockBmwFonts(fonts, {});
+assert.ok(fonts.get('bold', 30, 'A')._vec, 'the swapped fonts are on, as in the car');
+['bold', 'label'].forEach((font) => {
+    const r = new record.Recorder(400, 100);
+    const width = r.text('Overview 12', 10, 60, 30, [255, 255, 255, 255], { font, literal: true });
+    assert.ok(r.words().length > 0 && r.atlases.size === 1, font + ': the screen records its letters');
+    const atlas = record.atlasById([...r.atlases][0]);
+    assert.ok(atlas.atlasW > 0 && atlas.alpha && atlas.alpha.length === atlas.atlasW * atlas.atlasH, font + ': with a picture of them');
+    assert.ok(width > 100 && Math.abs(r.textWidth('Overview 12', 30, { font, literal: true }) - width) < 1, font + ': measured as drawn');
+});
+console.log('ok   the screen has text with Cockpit\'s own fonts switched on');

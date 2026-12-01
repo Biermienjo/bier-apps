@@ -107,4 +107,6 @@ function measure(f, s) {
     return measureMixed(f, f.size, s, 0);
 }
 
-module.exports = { get, measure, measureMixed, resolveGlyph };
+// `baked` is `get` under a second name: an app may replace `get` with fonts that draw each letter when asked
+// (their `glyphs` list starts empty). The recorder for the car's renderer reads that list, so it uses this one.
+module.exports = { get, baked: get, measure, measureMixed, resolveGlyph };

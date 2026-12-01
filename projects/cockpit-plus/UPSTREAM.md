@@ -7,6 +7,8 @@ Store needs are here: `apps/id7_cockpit_plus`, `tools/cockpit-fullview` and the 
 
 Changes in this fork:
 
+- 0.10.0: up to four black boxes between the Waze map and everything over it (`black_boxes.js`, page "Black boxes",
+  from the HUD and Cluster pages).
 - 0.9.22: the iDrive menus are built in English (`--language en` in `mgu-repo.json`; upstream builds them in
   Simplified Chinese).
 - 0.9.22: the FullView host's source height is rounded down to a multiple of 8 (`overlay_renderer.js`,

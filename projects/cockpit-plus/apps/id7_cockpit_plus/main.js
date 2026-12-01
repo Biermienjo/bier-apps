@@ -13,6 +13,8 @@ const mgu = require('./kit/mgu');
 const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage, setLanguage } = require('./kit/i18n');
 const { installStockBmwFonts, getFontStatus } = require('./bmw_font');
+const blackBoxes = require('./black_boxes');
+const { ClusterRender: BoxClient, DEFAULT_PATH: BOX_SOCKET } = require('./cluster_render_client');
 const { SignalHub } = require('./signals');
 const { EfficiencyTracker } = require('./efficiency');
 const { VehicleProfile } = require('./vehicle_profile');
@@ -171,6 +173,8 @@ function createBackgroundRuntime(bg) {
     const effTracker = new EfficiencyTracker();
     const profileEval = new VehicleProfile();
     const renderer = new OverlayRenderer({ log, dataDir });
+    // 0.10.0: black boxes between the map and the readouts (black_boxes.js)
+    const boxLayers = new blackBoxes.BlackBoxes({ log, create: () => new BoxClient('id7_cockpit_plus_boxes', BOX_SOCKET) });
     let prevEnabled = settings.get('enabled') !== false;
 
     const state = {
@@ -224,6 +228,10 @@ function createBackgroundRuntime(bg) {
             const now = typeof nowMs === 'number' ? nowMs : Date.now();
             const model = state.computeModel(now);
             renderer.render(model, settings.values, now);
+            boxLayers.update(settings.values, {
+                hud: Boolean(model.telemetry && model.telemetry.hudNav && model.telemetry.hudNav.wocHudShowing),
+                panel: renderer.isMapHostedLive(),
+            });
             const animating = Boolean(model.telemetry && model.telemetry.hudNav && model.telemetry.hudNav.laneAnimating);
             syncLaneAnimTimer(animating);
             if (typeof state.onUiTick === 'function') {
@@ -239,6 +247,7 @@ function createBackgroundRuntime(bg) {
             }
             syncLaneAnimTimer(false);
             hub.stop();
+            boxLayers.close();
             renderer.close();
         },
     };
@@ -822,6 +831,23 @@ mgu.run({
             syncLayoutPosStatus();
         });
 
+        // 0.10.0: the black boxes' page: one box at a time, 10 px a press
+        let boxIndex = 0;
+        const showBox = () => {
+            const lines = blackBoxes.status(settings.values, boxIndex);
+            setTwoRow('BOX_STATUS', lines[0], lines[1]);
+        };
+        const openBoxes = () => { ui.open('BLACK_BOXES'); showBox(); };
+        ui.onClick('BTN_HUD_BOXES', openBoxes);
+        ui.onClick('BTN_CLUSTER_BOXES', openBoxes);
+        ui.onClick('BOX_NEXT', () => { boxIndex = (boxIndex + 1) % blackBoxes.COUNT; showBox(); });
+        ['on', 'screen', 'left', 'right', 'up', 'down', 'wider', 'narrower', 'taller', 'lower', 'reset'].forEach((what) => {
+            ui.onClick('BOX_' + what.toUpperCase(), () => {
+                settings.set('blackBoxes', blackBoxes.change(settings.values, boxIndex, what));
+                showBox();
+                tick(Date.now(), true);
+            });
+        });
         ui.onClick('TAB_HUD', () => {
             ui.open('HUD');
         });
@@ -859,7 +885,9 @@ mgu.run({
         });
 
         ui.onVisible((name, shown) => {
-            if (name === 'MAIN') {
+            if (name === 'BLACK_BOXES') {
+                if (shown) showBox();
+            } else if (name === 'MAIN') {
                 mainVisible = shown;
                 if (shown) tick(Date.now(), true);
             } else if (name === 'CLUSTER') {

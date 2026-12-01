@@ -98,7 +98,8 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
 - Speed-limit sign: purple-blue rim (about 115,115,254), centre at 695,59 split / 1185,52 full screen; the Waze icon in
   the dock has its own shape here (`WAZE_DOCK_CAR`, needed before a limit is read). Calibrated on the two kept frames,
   both showing 30; other numbers and the car itself not yet tried. Bier Route 0.5.0 (`limit_card.js`) shows the limit
-  with the car's own speed beside it, red above the limit (Nathan's choice, 1 Dec 2026; no margin). Tests:
+  with the car's own speed beside it, red above the limit (Nathan's choice, 1 Dec 2026; no margin). 0.5.1: the speed stays without a limit, because Nathan uses the cluster card as his main speed in
+  place of Bier Cockpit's: never let it disappear while it is switched on. Tests:
   `node test/waze-eta-reader/{frames,limit-card,limit-app}.test.js`. The later limit checks in upstream's
   `test_waze_eta_ro.js` use its old positions (it already stops at line 49).
 - Lane guidance (`readLanes`) still uses upstream's positions and is not calibrated for this car.

@@ -23,6 +23,7 @@ assert.deepStrictEqual(limitValue(50, 49.6), { kmh: 50, speed: 50, over: false }
 assert.deepStrictEqual(limitValue(50, 50.6), { kmh: 50, speed: 51, over: true }, 'one above: red');
 assert.deepStrictEqual(limitValue(30, 0.4), { kmh: 30, speed: 0, over: false });
 assert.deepStrictEqual(limitValue(70, null), { kmh: 70, speed: null, over: false }, 'no speed known');
+assert.deepStrictEqual(limitValue(null, 57), { kmh: null, speed: 57, over: false }, 'no limit read: the speed, never red');
 console.log('ok   red from 1 km/h above the limit as shown');
 
 const part = { w: CARD.w, h: CARD.h };
@@ -42,6 +43,9 @@ assert.ok(count(under, white, beside) > 100 && count(under, red, beside) === 0, 
 assert.ok(count(over, red, beside) > 100, 'over: the speed in red');
 assert.ok(count(under, red, 0) > 100, 'the sign has its red rim');
 console.log('ok   the sign with the speed beside it, red when over');
+const none = drawLimit(part, limitValue(null, 57));
+assert.ok(count(none, white, beside) > 100 && count(none, red, 0) === 0, 'no limit: the speed in white, no red sign');
+console.log('ok   without a limit the speed stays, with an empty sign');
 if (process.argv[2]) {   // node ... limit-card.test.js <folder>: pictures of both
     require('fs').writeFileSync(path.join(process.argv[2], 'limit-under.rgba'), under);
     require('fs').writeFileSync(path.join(process.argv[2], 'limit-over.rgba'), over);

@@ -1,14 +1,15 @@
 'use strict';
 /**
  * limit_card.js - the speed limit read from Waze with the car's own speed beside it, red above the limit
- * (0.5.0, Biermienjo/bier-apps). The speed is the signal Bier Cockpit shows, without any offset. Node 8.
+ * (0.5.0, Biermienjo/bier-apps). The speed is the signal Bier Cockpit shows, without any offset. 0.5.1: the speed
+ * stays without a limit (an empty sign), so the card can be the car's speed on a screen. Node 8.
  */
 const { ScaledCanvas } = require('./kit/canvas');
 
 const SPEED_FACTOR = 0.015625, SPEED_INVALID = 65535;
 const CARD = { w: 150, h: 56, radius: 14, sign: 54 };
 const SCALE = 2;                       // 300 x 112 pixels: this card changes often, and pixel memory is every app's
-const GRAPHITE = [28, 28, 30, 235], RED = [226, 0, 26, 255], WHITE = [255, 255, 255, 255];
+const GRAPHITE = [28, 28, 30, 235], EMPTY = [96, 99, 106, 255], RED = [226, 0, 26, 255], WHITE = [255, 255, 255, 255];
 
 /** The Vehicle2 statusCarSpeed2 field in km/h, or null. */
 function speedKmh(data) {
@@ -22,7 +23,7 @@ function speedKmh(data) {
 /** What the card shows. Rounded as Bier Cockpit rounds; over: the shown speed above the limit. */
 function limitValue(limit, speed) {
     const shown = typeof speed === 'number' && isFinite(speed) ? (speed < 0.8 ? 0 : Math.round(speed)) : null;
-    return { kmh: limit, speed: shown, over: shown !== null && shown > limit };
+    return { kmh: limit, speed: shown, over: shown !== null && limit !== null && shown > limit };
 }
 
 /** RGBA pixels, (part.w x SCALE) by (part.h x SCALE). */
@@ -32,10 +33,14 @@ function drawLimit(part, value) {
     const { w, h } = part, mid = h / 2, cx = CARD.sign / 2 + 1, r = CARD.sign / 2 - 3;
     const style = { align: 'center', font: 'bold', literal: true };
     cv.roundRect(1, 1, w - 2, h - 2, CARD.radius, GRAPHITE);
-    cv.arc(cx, mid, 0, r, 0, 360, RED);                          // the sign: a red rim round a white disc
-    cv.arc(cx, mid, 0, r * 0.76, 0, 360, WHITE);
-    const digits = String(value.kmh), size = digits.length > 2 ? 18 : 23;
-    cv.text(digits, cx, mid + size * 0.36, size, [17, 17, 17, 255], style);
+    if (value.kmh === null) {                                    // no limit read: an empty grey ring
+        cv.arc(cx, mid, r * 0.76, r, 0, 360, EMPTY);
+    } else {
+        cv.arc(cx, mid, 0, r, 0, 360, RED);                      // the sign: a red rim round a white disc
+        cv.arc(cx, mid, 0, r * 0.76, 0, 360, WHITE);
+        const digits = String(value.kmh), size = digits.length > 2 ? 18 : 23;
+        cv.text(digits, cx, mid + size * 0.36, size, [17, 17, 17, 255], style);
+    }
     const room = (CARD.sign + w) / 2 + 1;
     const color = value.over ? RED : WHITE;
     cv.text(value.speed === null ? '--' : String(value.speed), room, mid + 7, 34, color, style);

@@ -81,8 +81,11 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     settings.set('cluster', true);
     await wait(50);
     assert.ok(asked.indexOf('eta') >= 0 && asked.indexOf('limit') > asked.indexOf('eta'), 'with the arrival on too: both leases, the limit last');
-    assert.strictEqual(Object.keys(layers).length, 0, 'no limit read: no card, and no stale number');
-    console.log('ok   no limit read, no card');
+    assert.strictEqual(Object.keys(layers).length, 1, 'no limit read: the card with the speed stays');
+    assert.strictEqual(redPixels(last().px), 0, 'and nothing is red: no stale limit');
+    const ring = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 190 && px[i + 1] < 90 && px[i + 2] < 90 && px[i + 3] > 200) n++; return n; };
+    assert.strictEqual(ring(last().px), 0, 'no sign rim either');
+    console.log('ok   no limit read: the speed stays, without a limit');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

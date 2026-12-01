@@ -285,7 +285,8 @@ function background({ app, settings, signals, log }) {
         const now = Date.now();
         const fresh = (value, ttl) => value && now >= value.at && now - value.at < ttl ? value : null;
         const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 9500), read = fresh(data.limit, 9500);
-        const limit = read && speedCard.limitValue(read.kmh, now - speedAt < SPEED_MAX_AGE ? speed : null);
+        // always there while switched on: without a limit it is still the speed
+        const limit = speedCard.limitValue(read ? read.kmh : null, now - speedAt < SPEED_MAX_AGE ? speed : null);
         const sample = preview.current();
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
@@ -368,7 +369,7 @@ function background({ app, settings, signals, log }) {
             const kmh = speedCard.speedKmh(v);
             if (kmh === null) return;
             speed = kmh; speedAt = Date.now();
-            if (wantLimit() && data.limit && speedAt - speedDrawn >= SPEED_REDRAW_MS) { speedDrawn = speedAt; draw(); }
+            if (wantLimit() && speedAt - speedDrawn >= SPEED_REDRAW_MS) { speedDrawn = speedAt; draw(); }
         },
     }, log, { pollMs: 1000, poll: wantLimit });
     settings.onChange(tick);

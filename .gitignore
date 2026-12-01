@@ -2,3 +2,6 @@ dist/
 oap-sdk/
 __pycache__/
 *.pyc
+# frames fetched from the car show the map and where it was: never commit them
+waze-frames*.tar
+waze-frames/

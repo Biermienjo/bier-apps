@@ -2,7 +2,7 @@
   "id": "waze_eta_ro",
   "title": "Bier Route",
   "description": "Waze arrival time and maneuvers on the HUD and cluster.",
-  "version": "0.3.14",
+  "version": "0.4.0",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",
@@ -10,7 +10,7 @@
   "mguHmi": ["ID7"],
   "autostart": true,
   "requires": {
-    "waze-eta-reader": "0.3.4",
+    "waze-eta-reader": "0.4.0",
     "cluster-render": "0.3.7"
   },
   "signals": {
@@ -79,11 +79,16 @@
         ["button", "WE_TC_DEMO2", "Demo roundabout"],
         ["button", "WE_TC_DEMO3", "Demo lane guidance"],
         ["button", "WE_TC_DEMO4", "Demo keep left"],
-        ["button", "WE_TC_DEMO5", "Demo keep right"]
+        ["button", "WE_TC_DEMO5", "Demo keep right"],
+        ["header", "WE_COLLECT_HEAD", "Frame collector (calibration)"],
+        ["checkbox", "WE_COLLECT", "Keep screen frames this drive"],
+        ["text", "WE_COLLECT_STATUS", "Kept frames"],
+        ["button", "WE_COLLECT_CLEAR", "Delete kept frames"]
       ]
     }
   ],
   "settings": [
+    {"key": "collect", "label": "Keep screen frames this drive", "type": "bool", "default": false, "hidden": true},
     {
       "key": "menuLanguage",
       "label": "Language",

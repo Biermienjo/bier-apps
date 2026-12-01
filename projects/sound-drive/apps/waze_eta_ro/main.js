@@ -242,10 +242,25 @@ function glassFrame(part, value, previous) {
 
 function background({ app, settings, signals, log }) {
     let data = { code: 'idle' }, pending = false, ready = false, stopped = false, leased = false;
+    // 0.4.0: the frame collector (the reader's 'collect' lease), and what it keeps
+    let frames = null, collecting = false, collectBusy = false;
+    async function collect() {
+        if (collectBusy) return;
+        const wanted = !stopped && ready && !!settings.get('collect');
+        if (!wanted && !collecting) return;
+        collectBusy = true;
+        try {
+            const reply = await request(wanted ? 'collect' : 'cstop');
+            frames = reply.frames || null; collecting = wanted;
+        } catch (error) { frames = { count: 0, mb: 0, note: 'reader not reachable' }; }
+        finally { collectBusy = false; }
+        if (stopped && collecting) request('cstop').catch(() => {});
+    }
     let client, connected = false;
     const layers = new Map();
     const preview = displayPreview(signals, log, () => ready && !stopped, draw);
     const want = () => ready && PARTS.some(part => settings.get(part.enabled));
+    const polling = () => want() || (ready && !!settings.get('collect'));
     const drop = (part) => {
         const layer = layers.get(part);
         if (layer) { client.drop(layer.ref); layers.delete(part); }
@@ -319,21 +334,31 @@ function background({ app, settings, signals, log }) {
     }
     let timer = null;
     function pollWhileEnabled() {
-        if (want() && timer === null) timer = setInterval(tick, READER_POLL_MS);
-        if (!want() && timer !== null) { clearInterval(timer); timer = null; }
+        if (polling() && timer === null) timer = setInterval(tick, READER_POLL_MS);
+        if (!polling() && timer !== null) { clearInterval(timer); timer = null; }
     }
-    function tick() { pollWhileEnabled(); draw(); refresh(); }
+    function tick() { pollWhileEnabled(); draw(); refresh(); collect(); }
     const condition = watchRetry(signals, 'de.bmw.infrastructure.VehicleCondition', '1', {
-        VehicleCondition: (v) => { ready = conditionOf(v && v.statusConditionVehicle) === 10; if (!ready) preview.stop(); tick(); },
-    }, log, { pollMs: 10000, poll: () => PARTS.some(part => settings.get(part.enabled)) });
+        VehicleCondition: (v) => {
+            const was = ready;
+            ready = conditionOf(v && v.statusConditionVehicle) === 10;
+            if (!ready) preview.stop();
+            // the drive over: the collector switches itself off, so it never runs on unnoticed
+            if (was && !ready && settings.get('collect')) settings.set('collect', false);
+            tick();
+        },
+    }, log, { pollMs: 10000, poll: () => PARTS.some(part => settings.get(part.enabled)) || !!settings.get('collect') });
     settings.onChange(tick);
     app.on('shutdown', () => {
         stopped = true;
+        if (collecting) request('cstop').catch(() => {});
         clearInterval(timer); preview.stop(); close();
         if (!pending && leased) request('stop').catch(() => {});
         condition.stop();
     });
-    return { refresh, preview, snapshot: () => ({ data, ready, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
+    const clearFrames = () => request('cclear').then(r => { frames = r.frames || null; }).catch(() => {});
+    const keptFrames = () => request('cstat').then(r => { frames = r.frames || null; }).catch(() => {});
+    return { refresh, preview, clearFrames, keptFrames, snapshot: () => ({ data, ready, frames, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
 }
 
 function start(ctx) {
@@ -380,6 +405,11 @@ function start(ctx) {
         const status = !any ? t('Display disabled', 'Afisare dezactivata') : !state.ready ? t('Waiting for READY', 'Asteapta starea READY') :
             t(...(STATUS[data.code] || STATUS.idle)) + (diagnostic ? ' · ' + diagnostic : '');
         show('text', 'WE_STATUS', status);
+        show('checked', 'WE_COLLECT', !!settings.get('collect'));
+        const kept = state.frames;
+        show('text', 'WE_COLLECT_STATUS', kept ? kept.count + t(' frames · ', ' cadre · ') + kept.mb + ' MB' + (kept.note ? ' · ' + kept.note : '') :
+            t('Kept frames · —', 'Cadre salvate · —'));
+        show('enabled', 'WE_COLLECT_CLEAR', !settings.get('collect'));
         show('text', 'WE_ETA', data.eta ? etaLabel(data.eta) : t('Estimated arrival', 'Sosire estimata') + ' · —');
         show('text', 'WE_MAP_STATUS', state.clusterVisible ? t('Waze overlay on cluster', 'Afisaj Waze pe bord') :
             t('Waiting for cluster overlay', 'Asteapta afisajul pe bord'));
@@ -408,10 +438,12 @@ function start(ctx) {
         if (background) background.preview.stop();
     }
     ui.onClick('WE_DEMO_STOP', () => { stopDemo(); render(); });
+    ui.onClick('WE_COLLECT', () => set('collect', !settings.get('collect')));
+    ui.onClick('WE_COLLECT_CLEAR', () => { if (background && !settings.get('collect')) background.clearFrames(); });
     let timer;
     function visible(open) {
         clearInterval(timer);
-        if (open) { shown.clear(); render(); timer = setInterval(render, 1000); }
+        if (open) { shown.clear(); if (background) background.keptFrames(); render(); timer = setInterval(render, 1000); }
         else stopDemo();
     }
     ui.onVisible((name, open) => { if (name === 'MAIN') visible(open); });

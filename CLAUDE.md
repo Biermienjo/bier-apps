@@ -92,6 +92,16 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
 - Lane guidance (`readLanes`) and the speed-limit sign (`readSpeedLimit`) still use upstream's positions and are not
   calibrated for this car (no frame yet; Waze's limit sign here has a purple rim, not red).
 
+## Frame collector (calibrating the Waze reader)
+
+Bier Route 0.4.0 has "Keep screen frames this drive" (off by default, switches itself off when the car is no longer
+ready). The reader (0.4.0, `collector.js`) keeps a 1920 x 720 frame every 10 s while Waze's arrival time reads (and
+20 s after), at most 150 / 100 MB, newest kept, in `/var/opt/waze-eta-reader/frames` on the car. It needs a route in
+Waze. Fetch them with Phone Terminal: `cd /var/opt/waze-eta-reader && tar -cf /tmp/waze-frames.tar frames`, download
+`/tmp/waze-frames.tar`, then `rm /tmp/waze-frames.tar`. They show the map: keep them out of git (`.gitignore`); only
+cropped parts Nathan has seen go into `test/`. Test: `node test/waze-eta-reader/collector.test.js`.
+`projects/sound-drive/kit/tools/test_waze_eta_ro.js` already failed (line 49, a roundabout) before 0.4.0.
+
 ## Working on the car
 
 Nathan has root on the head unit through the **Phone Terminal** app (NamelsMissing/mgu-apps, with its tool Phone

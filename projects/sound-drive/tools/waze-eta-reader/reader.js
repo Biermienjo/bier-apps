@@ -4,6 +4,7 @@ const fs = require('fs');
 const net = require('net');
 const { execFile } = require('child_process');
 const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, hasWazeDock } = require('./ocr');
+const { createCollector } = require('./collector');
 const INTERVAL = 4000;
 const MAX_BACKOFF = 24000;
 const CAPTURE_TIMEOUT = 4500;
@@ -29,7 +30,7 @@ function sameTrip(previous, current) {
 }
 
 function state(now) {
-    const ends = { navigation: 0, limit: 0 };
+    const ends = { navigation: 0, limit: 0, collect: 0 };
     let front = null, bootstrap = 0, generation = 0, guidance = false, maneuvers = false;
     let last = null, candidate = null, code = 'idle';
     let lastTurn = null, candidateTurn = null, missedTurn = false;
@@ -38,7 +39,7 @@ function state(now) {
     let lastLimit = null, candidateLimit = null;
     const clearLimit = () => { lastLimit = candidateLimit = null; };
     const leased = (channel) => now() < ends[channel];
-    const active = () => leased('navigation') || leased('limit');
+    const active = () => leased('navigation') || leased('limit') || leased('collect');
     const canCapture = () => front === true || (front === null && (guidance || now() < bootstrap));
     return {
         start(channel = 'navigation', turns = true) {
@@ -68,6 +69,11 @@ function state(now) {
         },
         setGuidance(value) { guidance = value === true || value === 1; },
         captureToken() { return active() && canCapture() ? generation : null; },
+        stopCollect() {
+            ends.collect = 0;
+            if (!active()) { generation++; code = 'idle'; last = candidate = null; clearTurn(); clearLimit(); }
+        },
+        wantsCollect: () => leased('collect'),
         wantsLimit: () => leased('limit'),
         wantsManeuvers: () => leased('navigation') && maneuvers,
         result(token, value, reason, turn, limit, capturedAt = now()) {
@@ -126,6 +132,7 @@ function state(now) {
 
 function run() {
     const probe = state(Date.now);
+    const collector = createCollector();
     let templates;
     const interfaceInfo = {
         name: 'CarPlayManager', serviceId: 64353, version: { major: 0, minor: 5 },
@@ -240,6 +247,8 @@ function run() {
                 const turn = eta && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, eta.layout) : null;
                 captureFailures = 0;
                 probe.result(token, eta, 'no-eta', turn, limit, capturedAt);
+                // 0.4.0: frames kept for calibration, only with the switch on (collector.js)
+                if (probe.wantsCollect() && dims[0] === 1920 && dims[1] === 720) collector.offer(frame, !!eta);
             } catch (err) {
                 console.warn('ETA read: ' + err.message);
                 failedCapture(token, err.code === 'ENOENT' ? 'no-frame' : 'unreadable-frame');
@@ -263,9 +272,14 @@ function run() {
             }
             else if (command === 'stop') probe.stop();
             else if (command === 'limit') probe.start('limit');
-            else if (command !== 'get') { socket.destroy(); return; }
-            socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail })) + '\n');
-            if (command === 'start' || command === 'eta' || command === 'limit') refreshGuidance();
+            else if (command === 'collect') probe.start('collect');
+            else if (command === 'cstop') probe.stopCollect();
+            else if (command === 'cclear') collector.clear();
+            else if (command !== 'get' && command !== 'cstat') { socket.destroy(); return; }
+            // 'cstat', 'collect', 'cstop', 'cclear' answer with what is kept; the others as before
+            if (command[0] === 'c') { socket.end(JSON.stringify({ frames: collector.status() }) + '\n'); }
+            else socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail })) + '\n');
+            if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect') refreshGuidance();
             scheduleCapture();
         });
     });

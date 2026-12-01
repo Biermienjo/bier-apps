@@ -108,10 +108,22 @@ Patching files on the car is for trying things out; the lasting fix goes in this
 
 ## Open items
 
-- Check on the car that Cockpit+ 0.9.22 builds and that the waze-on-cluster log no longer says
-  "not a multiple of 4" in FullView.
+- [ ] **Bier Cockpit FPS** (map in FullView much less smooth than Robert's; nothing changed for it yet). On the car,
+  parked to set up: check Bier Cockpit 0.9.24 is installed; compare FullView with Pure Stock Map; try FullView with
+  the HUD map off. After a ride (not while driving), in Phone Terminal, and send the output:
+  - `grep -E -i "packed|multiple of 4|in the last minute|waze:" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 25`
+    (also: "not a multiple of 4" should be gone in FullView)
+  - `grep -v "^#" /var/opt/waze-on-cluster/features.conf`
+  - `head -n 60 /run/cluster-render/status.txt`
+- [ ] **Test the seats app** snorkmitzumi's Cockpit (not Bier Cockpit), unchanged, from `snorkmitzumi/idrive-apps`,
+  Releases. Its seat control is PolyForm Noncommercial (copy, change and rename allowed with the notice); tested by
+  its author on a G26 only, moves seats only while standing still, 2 memories. It needs a renderer and
+  `mgu-inputgate`: stop if the Store wants to replace or remove something. Only the Seats tab on (Driving stays),
+  Easy entry off, IterioDev's Seats not active at the same time (note its memories first). Test parked, passenger
+  seat first, nobody on it, nothing behind the seats, a hand at the seat switches. Send a photo of the Seats page,
+  what worked, any red error, and whether Bier View and Bier Cockpit still work. If good: make "Bier Seats" from it
+  (seats only, Bier icon, keep its licence and Required Notice).
+- [ ] Try Bier View 0.8.0 on the car: speed free beside the frame, the fade, frame on top of the picture.
 - Waze ETA iOS: show Waze's ETA from `ProjectedModeGuiding.waypoints` when the screen cannot be read (needs that
   interface added to the app's `signals` in `app.json`; see arefahmad/idrive7-apps `apps/aref_eta` for the fields).
 - Calibrate lane guidance and the "then" layout once frames of them exist.
-- Side View 0.6.0 is not tried on the car yet. Check: the camera is over Waze in FullView; how fast it appears on a
-  signal; the first signal after the car wakes (a camera unit restart should show `made afresh` in the app's log).

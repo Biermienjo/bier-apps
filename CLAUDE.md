@@ -203,7 +203,15 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   cap. So the picture Waze sends over CarPlay changes only 3-4 times a second: the choppiness is the source, not
   Cockpit's drawing or the upload cap. To confirm: the same log with Apple Maps navigating on CarPlay instead (its
   "changed" per minute should be far higher). Slow start: render up 20:33:20, phone's stream 20:33:46, Cockpit hosting
-  the map on the panel at 20:34:30 (44 s after the stream). On the car,
+  the map on the panel at 20:34:30 (44 s after the stream).
+  Apple Maps on CarPlay instead of Waze (1 Dec): 1084-1261 pictures a minute changed (about 20 a second, so the source
+  is not the limit) yet it did not feel smoother: the limit is the link to the KOMBI. cluster-render's own README: the
+  cap is 5500 KB/s because the cluster flashed black at 8000 and removed a shown map at 5774 KB/s on average, so it
+  cannot be raised. FullView sends 1632 x 660 pixels (hosted from 1088 x 440 stretched to 1632 x 668 at 144,0), about
+  2.1 times the 1088 x 480 of Robert's map: roughly half the updates for the same bytes. Settings that already exist:
+  Cockpit "Full-screen CarPlay map host" = Center Small Map (the OEM 0x100 map, the size of Robert's) for a smoother
+  but smaller map. Loading Cockpit takes tens of ms on the Mac (signals 17, overlay renderer 8, fonts 3), so the ~44 s
+  before Cockpit hosts the map is not its code: get the boot timeline of Cockpit's start from the car. On the car,
   parked to set up: check Bier Cockpit 0.9.24 is installed; compare FullView with Pure Stock Map; try FullView with
   the HUD map off. After a ride (not while driving), in Phone Terminal, and send the output:
   - `grep -E -i "packed|multiple of 4|in the last minute|waze:" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 25`

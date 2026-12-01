@@ -77,6 +77,12 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
 - Bier View 0.7.0 draws its frame as image layers (`cluster/camframe.js`, alert z 1000) over the video (z 990).
   The frame is not yet tried on the car. 0.8.0 (not tried): default 672 x 252, camera and frame fade 0.2 s. Keep Waze
   on the cluster while the camera shows: without it BMW's speed shows under Bier Cockpit's (Nathan keeps Cockpit's).
+- cluster-render has 16 MB of pixel memory for all apps (image layers count twice, a video about four times its
+  frame). On the car (1 Dec, after updating Bier Cockpit 0.9.24, Bier View 0.8.0, Bier Route 0.4.0) the camera was
+  refused: "the service's pixel memory is full"; who holds it is not yet known (read cluster-render's status). Bier
+  View 0.8.1 holds its frame only while the camera shows and sends nothing when idle (0.8.0 held 669 KB and sent 40
+  messages a second). Same day: Cockpit did not start by itself, Bier Route read no ETA or turns, a black box showed;
+  causes not found yet (the built packages are set to autostart).
 - Shortcut buttons 1-8: highlight the app in BMW's app list without opening it, then hold the button.
 - `oap_12237` is Bier Route on this car (not Cockpit+, as said below).
 

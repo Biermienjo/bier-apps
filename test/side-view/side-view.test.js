@@ -323,21 +323,24 @@ function frameTests() {
         close() {}
     }
     const f = new CamFrame({ log: { warn: (m) => { throw new Error(m); } }, app: 'x', load: () => ({ ClusterRender: Fake }) });
-    f.place(r);
-    const made = calls.filter((c) => c[0] === 'image').map((c) => c[1]);
+    const of = (kind) => calls.filter((c) => c[0] === kind);
+    f.place(r); f.show(null);
+    for (let i = 0; i < 100; i++) f.place({ x: r.x, y: r.y, w: r.w, h: r.h });
+    assert.strictEqual(calls.length, 0, 'no signal: no layers, nothing sent');
+    f.show('left');
+    const made = of('image').map((c) => c[1]);
     assert.strictEqual(made.length, 4);
     made.forEach((o) => assert.ok(o.target === 'panel' && o.klass === 'alert' && o.z === 1000 && o.visible === false && o.iw === o.w && o.ih === o.h &&
         o.x >= 0 && o.y >= 0 && o.x + o.w <= 1920 && o.y + o.h <= 720, JSON.stringify(o)));
-    calls.length = 0; f.show('left');
-    assert.ok(calls.length === 4 && calls.every((c) => c[0] === 'set' && c[2] === true), 'left was sent ahead');
-    calls.length = 0; f.show('right');
-    assert.strictEqual(calls.filter((c) => c[0] === 'pixels').length, 1, 'only the bar is sent again');
-    calls.length = 0; f.show(null);
-    assert.ok(calls.every((c) => c[0] === 'set' && c[2] === false));
+    assert.strictEqual(of('set').filter((c) => c[2] === true).length, 4);
     calls.length = 0; f.place(r);
-    assert.ok(calls.every((c) => c[0] === 'set'), 'the same place: nothing made again');
+    assert.strictEqual(calls.length, 0, 'shown and unmoved: nothing sent');
+    calls.length = 0; f.show('right');
+    assert.ok(of('image').length === 0 && of('pixels').length === 1, 'only the bar is sent again');
     calls.length = 0; f.place({ x: 570, y: 150, w: 800, h: 300 });
-    assert.strictEqual(calls.filter((c) => c[0] === 'drop').length, 4);
-    ok('frame: sent ahead, shown at once, made again only when moved');
+    assert.ok(of('drop').length === 4 && of('image').length === 4);
+    calls.length = 0; f.show(null);
+    assert.strictEqual(of('drop').length, 4, 'camera gone: the memory given back');
+    ok('frame: no layers or messages without a signal, given back after it');
     f.close();
 }

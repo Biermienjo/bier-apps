@@ -6,7 +6,11 @@
  * The camera is the tool's video layer; the frame is still images over it (cluster-render's image layers, straight
  * alpha), which take no video buffer. The card is clear where the picture shows and covers the video's square corners.
  * It is sent as four strips around the window (about a third of the pixels of one picture of the whole card): top,
- * bottom (the bar, the only one that differs per side), left and right. Same class as the video, a higher z. Node 8.
+ * bottom (the bar, the only one that differs per side), left and right. Same class as the video, a higher z.
+ *
+ * 0.8.1: the strips exist only while the camera shows. The renderer's 16 MB of pixel memory is every app's ("the
+ * service's pixel memory is full" on the car, 1 Dec 2026), and hidden layers keep theirs. Nothing is sent while
+ * nothing changes. Node 8.
  */
 const { Canvas } = require('./kit/canvas');
 const { loadClient } = require('./kit/cluster_render');
@@ -78,11 +82,12 @@ class CamFrame {
         this.cr = null; this.ready = false; this.refs = null; this.key = ''; this.barSide = null;
         this.side = null; this.rect = null; this.failedAt = 0; this.alpha = 1;
     }
-    /** r: the camera's { x, y, w, h }. Connects and sends the strips ahead, hidden, so a show is instant. */
+    /** r: the camera's { x, y, w, h }. Connects ahead, so a show is quick; holds no layers by itself. */
     place(r) {
+        const moved = !this.rect || r.x !== this.rect.x || r.y !== this.rect.y || r.w !== this.rect.w || r.h !== this.rect.h;
         this.rect = r;
         if (!this.cr) this._connect();
-        this._apply();
+        if (moved) this._apply();
     }
     /** side: 'left' | 'right' while the camera picture shows, else null. */
     show(side) {
@@ -111,31 +116,31 @@ class CamFrame {
         try { cr.connect(); } catch (e) { this.log.warn('frame: connect ' + e.message); }
     }
     _apply() {
-        if (!this.cr || !this.ready || !this.rect) return;
+        if (!this.cr || !this.ready) return;
         try {
+            if (!this.side || !this.rect) { this._drop(); return; }      // its memory back to the other apps
             const r = this.rect, key = r.x + ',' + r.y + ',' + r.w + ',' + r.h;
             if (key !== this.key) this._make(r, key);
-            if (!this.refs) return;
-            const side = this.side;
-            if (side && side !== this.barSide) {                 // only the bar differs between the sides
-                this.cr.pixels(this.refs.bottom, null, crop(draw(r, side, this.font()), strips(r).bottom));
-                this.barSide = side;
+            if (this.side !== this.barSide) {                            // only the bar differs between the sides
+                this.cr.pixels(this.refs.bottom, null, crop(draw(r, this.side, this.font()), strips(r).bottom));
+                this.barSide = this.side;
             }
-            Object.keys(this.refs).forEach((k) => this.cr.set(this.refs[k], { visible: !!side, opacity: this.alpha }));
-        } catch (e) { this.log.warn('frame: ' + e.message); }
+            Object.keys(this.refs).forEach((k) => this.cr.set(this.refs[k], { visible: true, opacity: this.alpha }));
+        } catch (e) { this.log.warn('frame: ' + e.message); this._drop(); }
     }
     _make(r, key) {
         this._drop();
-        const first = this.side || 'left', img = draw(r, first, this.font()), parts = strips(r), refs = {};
+        const img = draw(r, this.side, this.font()), parts = strips(r), refs = this.refs = {};
         Object.keys(parts).forEach((k) => {
             const s = parts[k];
             const ref = this.cr.image({ target: TARGET, klass: KLASS, z: Z, exclusive: false, contend: true, visible: false,
-                x: r.x - PAD + s.x, y: r.y - PAD + s.y, w: s.w, h: s.h, iw: s.w, ih: s.h, sampling: 'nearest', fps: 4 });
+                x: r.x - PAD + s.x, y: r.y - PAD + s.y, w: s.w, h: s.h, iw: s.w, ih: s.h, sampling: 'nearest', fps: 4,
+                opacity: this.alpha });
             if (!ref) throw new Error('layer refused by the client');
-            refs[k] = ref;
+            refs[k] = ref;                                      // kept at once: a later failure drops these too
             this.cr.pixels(ref, null, crop(img, s));
         });
-        this.refs = refs; this.key = key; this.barSide = first;
+        this.key = key; this.barSide = this.side;
     }
     _drop() {
         if (this.refs && this.cr) Object.keys(this.refs).forEach((k) => { try { this.cr.drop(this.refs[k]); } catch (e) { /* gone */ } });

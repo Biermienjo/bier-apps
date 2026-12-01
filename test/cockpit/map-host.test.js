@@ -43,15 +43,19 @@ r._syncMapHost('center_panel', 'standard', false, true, 52);
 assert.strictEqual(r.hostModeActive, 'native', 'Center Small Map stays BMW\'s own map under its dials');
 console.log('ok   without the panel, or in Center Small Map: BMW\'s own map');
 
-// 0.14.3: BMW's own map window's contour (mask mode 3, no pocket for BMW's speed), the host as FullView's
+// 0.14.4: FullView Lite: FullView's mask and shape, only the part that shows is sent, at the same scale
 ({ r, calls } = renderer());
-r.mapMaskOverride = 3;
+r.mapLite = true;
 r._syncMapHost('fullview_dials', 'standard', false, true, 52);
 o = calls[0][2];
-assert.ok(o.x === 144 && o.w === 1632 && o.h === 668, 'the same host as FullView: ' + JSON.stringify(o));
-assert.strictEqual(o.mask_mode, 3, 'the contour of BMW\'s map window, without the pocket for its speed');
-({ r, calls } = renderer());
-r.crHostMask = false; r.mapMaskOverride = 3;
-r._syncMapHost('fullview_dials', 'standard', false, true, 52);
-assert.ok(!calls.some((c) => c[0] === 'host'), 'a renderer without masks: no host at all, BMW\'s own map');
-console.log('ok   map in BMW\'s window shape: FullView\'s host with mask mode 3');
+assert.strictEqual(o.mask_mode, 1, 'the same mask as FullView');
+assert.ok(o.x >= 380 && o.x + o.w <= 1510 && o.y >= 100 && o.y + o.h <= 620, 'the part between the dials: ' + JSON.stringify(o));
+assert.ok(Math.abs(o.w / o.src_w - 1632 / 1088) < 0.02, 'the same scale across as FullView (1.5)');
+assert.ok(Math.abs(o.h / o.src_h - 668 / 440) < 0.03, 'the same scale down as FullView');
+// the map point at panel (x, y) is the same in both: FullView x = 144 + sx * 1.5 and Lite x = o.x + (sx - src_x) * 1.5
+const full = renderer(); full.r._syncMapHost('fullview_dials', 'standard', false, true, 52); const f = full.calls[0][2];
+const fx = (sx) => f.x + (sx - f.src_x) * f.w / f.src_w, lx = (sx) => o.x + (sx - o.src_x) * o.w / o.src_w;
+assert.ok(Math.abs(fx(500) - lx(500)) <= 2 && Math.abs(fx(300) - lx(300)) <= 2, 'the map does not move');
+assert.ok(o.w * o.h < 0.6 * f.w * f.h, 'about half the pixels of FullView: ' + Math.round(o.w * o.h / (f.w * f.h) * 100) + ' %');
+assert.strictEqual(o.src_h % 8, 0);
+console.log('ok   FullView Lite: the same mask and scale, ' + Math.round(o.w * o.h / (f.w * f.h) * 100) + ' % of FullView\'s pixels');

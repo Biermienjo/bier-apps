@@ -12,7 +12,10 @@ Shown names are one family; ids, folders and logs keep the old ones: Bier Cockpi
 (`robertn_waze_cluster`), Bier Route (`waze_eta_ro`), Bier Heat (`scaune_calde_ro`), Bier View (`amn_sideview`).
 Below, the old names still mean these apps.
 
-App ideas Nathan liked (not started; car signals not checked): Bier Trip (electric vs petrol km and cost per ride),
+Icons: `python3 icons/make_icons.py` draws all five (style: graphite tile, three stripes, white mark); raise the
+app's version when its icon changes.
+
+App ideas proposed so far (Nathan was not convinced; none started): Bier Trip (electric vs petrol km and cost per ride),
 Bier Charge (charging screen), Bier Winter (seat and wheel heating by temperature), Bier Park (one-tap camera on the
 cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code).
 

@@ -2,7 +2,7 @@
   "id": "scaune_calde_ro",
   "title": "Bier Heat",
   "description": "Automatic front-seat heating on startup below the selected outside temperature.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",

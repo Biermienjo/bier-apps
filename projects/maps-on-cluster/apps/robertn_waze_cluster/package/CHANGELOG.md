@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.1
+
+- Biermienjo/bier-apps: the Bier icon.
+
 ## 0.7.0
 
 - Biermienjo/bier-apps: shown as Bier Map. Nothing else changed from 0.6.17.

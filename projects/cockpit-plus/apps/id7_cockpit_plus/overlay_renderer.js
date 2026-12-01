@@ -43,6 +43,7 @@ const { buildStockBackdrop } = require('./image_decode');
 const { COVER_SIDE, paginateTitle, resolveRightWidgetPage } = require('./media_tracker');
 const { computeIceBatteryCharge } = require('./signals');
 const { LayoutStore, resolveWidgetRect } = require('./layout_config');
+const elementOffsets = require('./element_offsets');
 
 const DEFAULT_CONF_DIR = '/var/opt/cluster-render';
 const DEFAULT_CR_STATUS = '/run/cluster-render/status.txt';
@@ -1048,6 +1049,7 @@ class OverlayRenderer {
      * Safe to invoke headlessly in unit tests (when connect() hasn't been called).
      */
     render(model, settingsObj, nowMs) {
+        this.elementOffsets = settingsObj && settingsObj.elementOffsets;
         const now = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
         const s = settingsObj || {};
         this.slotStatus = inspectClusterSlotConfig(this.confDir);
@@ -1900,7 +1902,9 @@ class OverlayRenderer {
         }
     }
 
-    _ensureOrLocal(name, opts) {
+    _ensureOrLocal(name, wanted) {
+        // 0.10.0: each readout's own move (element_offsets.js)
+        const opts = elementOffsets.apply(this.elementOffsets, name, wanted);
         if (this.cr) return this._ensureLayer(name, opts);
         const existing = this.layers[name];
         if (!existing || existing.rect.w !== opts.w || existing.rect.h !== opts.h) {

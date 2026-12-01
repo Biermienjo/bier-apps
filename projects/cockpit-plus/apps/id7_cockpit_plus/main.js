@@ -14,6 +14,7 @@ const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage, setLanguage } = require('./kit/i18n');
 const { installStockBmwFonts, getFontStatus } = require('./bmw_font');
 const blackBoxes = require('./black_boxes');
+const moveData = require('./element_offsets');
 const { ClusterRender: BoxClient, DEFAULT_PATH: BOX_SOCKET } = require('./cluster_render_client');
 const { SignalHub } = require('./signals');
 const { EfficiencyTracker } = require('./efficiency');
@@ -848,6 +849,25 @@ mgu.run({
                 tick(Date.now(), true);
             });
         });
+        // 0.10.0: move each readout on its own
+        let dataIndex = 0;
+        const showData = () => {
+            const lines = moveData.status(settings.values.elementOffsets, dataIndex);
+            setTwoRow('DATA_STATUS', lines[0], lines[1]);
+        };
+        const openData = () => { ui.open('MOVE_DATA'); showData(); };
+        ui.onClick('BTN_HUD_DATA', openData);
+        ui.onClick('BTN_CLUSTER_DATA', openData);
+        ui.onClick('DATA_NEXT', () => { dataIndex = (dataIndex + 1) % moveData.ELEMENTS.length; showData(); });
+        ui.onClick('DATA_PREVIOUS', () => { dataIndex = (dataIndex + moveData.ELEMENTS.length - 1) % moveData.ELEMENTS.length; showData(); });
+        const saveData = (offsets) => { settings.set('elementOffsets', offsets); showData(); tick(Date.now(), true); };
+        ['left', 'right', 'up', 'down', 'reset'].forEach((what) => {
+            ui.onClick('DATA_' + what.toUpperCase(), () => {
+                saveData(moveData.change(settings.values.elementOffsets, moveData.ELEMENTS[dataIndex][0], what));
+            });
+        });
+        ui.onClick('DATA_RESET_ALL', () => saveData({}));
+
         ui.onClick('TAB_HUD', () => {
             ui.open('HUD');
         });
@@ -885,7 +905,9 @@ mgu.run({
         });
 
         ui.onVisible((name, shown) => {
-            if (name === 'BLACK_BOXES') {
+            if (name === 'MOVE_DATA') {
+                if (shown) showData();
+            } else if (name === 'BLACK_BOXES') {
                 if (shown) showBox();
             } else if (name === 'MAIN') {
                 mainVisible = shown;

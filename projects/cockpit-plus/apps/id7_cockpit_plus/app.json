@@ -372,6 +372,7 @@
       "repoLink": false,
       "settings": [
         ["button", "BTN_CLUSTER_BOXES", "Black boxes behind the data..."],
+        ["button", "BTN_CLUSTER_DATA", "Move each readout on its own..."],
         [
           "button",
           "BTN_COCKPIT_NAV",
@@ -492,6 +493,7 @@
           "button",
           "BTN_HUD_TO_POS",
           "Adjust HUD position (free X/Y)..."],
+        ["button", "BTN_HUD_DATA", "Move each readout on its own..."],
         ["button", "BTN_HUD_BOXES", "Black boxes behind the data..."
         ]
       ]
@@ -515,6 +517,23 @@
         ["button", "BOX_TALLER", "Taller"],
         ["button", "BOX_LOWER", "Less tall"],
         ["button", "BOX_RESET", "Reset this box"]
+      ]
+    },
+    {
+      "name": "MOVE_DATA",
+      "kind": "menu",
+      "title": "Move readouts",
+      "repoLink": false,
+      "items": [
+        ["tworow", "DATA_STATUS", "Readout"],
+        ["button", "DATA_NEXT", "Next readout"],
+        ["button", "DATA_PREVIOUS", "Previous readout"],
+        ["button", "DATA_LEFT", "Move left"],
+        ["button", "DATA_RIGHT", "Move right"],
+        ["button", "DATA_UP", "Move up"],
+        ["button", "DATA_DOWN", "Move down"],
+        ["button", "DATA_RESET", "Reset this readout"],
+        ["button", "DATA_RESET_ALL", "Reset all readouts"]
       ]
     },
     {

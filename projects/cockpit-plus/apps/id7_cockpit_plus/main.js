@@ -235,7 +235,7 @@ function createBackgroundRuntime(bg) {
             renderer.render(model, demoReadouts.settings(settings.values), now);
             boxLayers.update(settings.values, {
                 hud: Boolean(model.telemetry && model.telemetry.hudNav && model.telemetry.hudNav.wocHudShowing),
-                panel: renderer.isMapHostedLive(),
+                panel: blackBoxes.mapOnCluster(renderer),
             });
             const animating = Boolean(model.telemetry && model.telemetry.hudNav && model.telemetry.hudNav.laneAnimating);
             syncLaneAnimTimer(animating);

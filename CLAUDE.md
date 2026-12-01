@@ -130,6 +130,12 @@ cropped parts Nathan has seen go into `test/`. Test: `node test/waze-eta-reader/
 
 ## Black boxes (Bier Cockpit 0.10.0; the box shows on the HUD in the car)
 
+0.13.1 (not tried): the cluster's box (Box 4) also shows while waze-on-cluster has the map itself (Center Small Map /
+Pure Stock Map), so it can cover BMW's own speed there; on the cluster black is black (on the HUD it is no light and BMW's
+speed shines through). Box 4 starts at 348, 300, 300 x 150 (off); put it over BMW's speed, then Bier Route's speed card
+(z 12, over the box's z 5) on top of it. Why: FullView's map is 2.1 times the pixels of Robert's and the KOMBI link
+caps the frame rate; Center Small Map is the smooth one but shows BMW's speed.
+
 `black_boxes.js`: cluster-render class `content` z 5 (over the map, under every `overlay` / `alert` layer), 4 x 4 black
 images stretched, only while the map is drawn on that screen (HUD: waze-on-cluster's `hud_state` showing; cluster:
 FullView hosted). Saved in setting `blackBoxes`. Box 3 (off) sits over BMW's HUD speed (x 135-395, y 308-378) to find

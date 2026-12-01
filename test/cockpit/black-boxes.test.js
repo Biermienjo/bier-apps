@@ -63,3 +63,11 @@ values.enabled = false; layers.update(values, { hud: true, panel: false });
 assert.strictEqual(live.size, 0);
 ok('Bier Cockpit off: no boxes');
 layers.close();
+
+// 0.13.1: the cluster's box also shows while waze-on-cluster has the map itself (Center Small Map: BMW's speed is under it)
+const mapState = (hosted, waze) => ({ isMapHostedLive: () => hosted, wazeShowing: waze });
+assert.strictEqual(B.mapOnCluster(mapState(true, false)), true, 'FullView: hosted by Cockpit');
+assert.strictEqual(B.mapOnCluster(mapState(false, true)), true, 'Center Small Map: shown by waze-on-cluster');
+assert.strictEqual(B.mapOnCluster(mapState(false, false)), false, 'no map: no box');
+assert.strictEqual(B.mapOnCluster(null), false);
+console.log('ok   the cluster box also shows over the map that waze-on-cluster shows itself');

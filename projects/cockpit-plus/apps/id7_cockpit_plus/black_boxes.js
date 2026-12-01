@@ -19,7 +19,7 @@ const DEFAULTS = [
     { on: true, screen: 'hud', x: 130, y: 100, w: 280, h: 100 },
     { on: true, screen: 'hud', x: 410, y: 110, w: 260, h: 140 },
     { on: false, screen: 'hud', x: 130, y: 310, w: 260, h: 70 },
-    { on: false, screen: 'panel', x: 360, y: 300, w: 280, h: 140 },
+    { on: false, screen: 'panel', x: 348, y: 300, w: 300, h: 150 },   // 0.13.1: over BMW's speed (Cockpit's own speed sits at 356, 314, 252 x 116)
 ];
 
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? Math.round(v) : d);
@@ -37,6 +37,10 @@ function box(values, i) {
     };
 }
 function boxes(values) { return DEFAULTS.map((d, i) => box(values, i)); }
+
+/** 0.13.1: the map is on the cluster: Cockpit hosts it (FullView) or waze-on-cluster shows it itself (Center Small Map,
+ *  Pure Stock Map), where BMW's own speed is under it and a box of ours can cover it. r: the OverlayRenderer. */
+function mapOnCluster(r) { return !!(r && (r.isMapHostedLive() || r.wazeShowing)); }
 
 /** One press on the menu: returns the new blackBoxes array. what: on, screen, left, right, up, down, wider,
  *  narrower, taller, lower, reset. */
@@ -118,4 +122,4 @@ class BlackBoxes {
     }
 }
 
-module.exports = { BlackBoxes, boxes, box, change, status, DEFAULTS, COUNT };
+module.exports = { BlackBoxes, boxes, box, change, status, mapOnCluster, DEFAULTS, COUNT };

@@ -37,9 +37,10 @@ const CONFIRM_MS = 2000, ASK_TRIES = 2, RECLAIM_MS = 10000;
 const RESTART_MS = 1000;
 // 0.6.3: a layer the renderer refused is not asked again by the tool: off and on again after this
 const REFUSED_RETRY_MS = 400;
-// 0.8.0: the camera and its frame fade in and out together (opacity 0-100). In: from the moment the tool says the
-// picture shows, or after SHOW_ANYWAY_MS so it can never stay invisible. Out: then the cluster off.
-const FADE_STEP_MS = 40, FADE_IN_STEPS = 5, FADE_OUT_STEPS = 4, SHOW_ANYWAY_MS = 600;
+// 0.8.0: the camera and its frame fade in and out together (opacity 0-100). Out: then the cluster off. 0.9.0: the fade
+// in starts as the cluster is switched on, in 0.1 s: until then (0.8.0) the picture waited, invisible, for the tool's
+// word that it shows, or 0.6 s, and the camera felt slow.
+const FADE_STEP_MS = 40, FADE_IN_STEPS = 2, FADE_OUT_STEPS = 4;
 // 0.5.4: the cluster shows the stream only while the unit shows a view we asked for: its own mosaic (after it restarts
 // when the car is switched on) was the 2 s of flicker at start. A view change is confirmed in ~0.1 s; the picture
 // goes off only after MISMATCH_MS of something else, so a normal switch never blanks.
@@ -73,7 +74,9 @@ class Camera {
         // 0.6.3: the HUD's Waze map out of the way while the camera shows (two videos at most on the displays)
         this.pauseHud = o.pauseHud || (() => true); this.retry = null;
         this.onPicture = o.onPicture || (() => {}); this.picture = null;   // 0.7.0: the frame goes with the picture
-        this.onAlpha = o.onAlpha || (() => {}); this.alpha = 0; this.aim = null; this.fadeTimer = null; this.anyway = null;
+        this.onAlpha = o.onAlpha || (() => {}); this.alpha = 0; this.aim = null; this.fadeTimer = null;
+        // 0.9.0: which part of the picture a squarer camera keeps, and how long the last show took (ms from the signal)
+        this.crop = o.crop || (() => 'off'); this.sentCrop = null; this.since = 0; this.timing = null;
         this.side = null;                                             // the side last put on the cluster
         this.hud = new HudPause({ log: o.log, onChange: () => this._cluster() });
     }
@@ -114,6 +117,7 @@ class Camera {
         if (!this.enabled()) side = null;
         if (side === this.want) return;
         this.want = side;
+        if (side) { this.since = Date.now(); this.timing = { unit: null, picture: null }; }
         this.log.info('camera: ' + (side ? 'want ' + side + ' (view ' + VIEW[side] + ')' : 'none'));
         if (!side) this._cluster();                          // off first: the HUD map's return needs the buffer
         this._hudWish();                                     // before any "on": the HUD map has to go first
@@ -197,12 +201,14 @@ class Camera {
         }
         if (on) {
             this.side = this.want;
+            this._timed('unit');
+            this._sendCrop();                                  // before the picture goes on
             if (this.clusterOn !== '1') {
                 this._fadeStop(); this._setAlpha(0);          // invisible until its fade in
                 if (this._send({ cmd: 'cluster', on: '1' })) {
                     this.clusterOn = '1';
                     this.heard = false;                       // a status from before is of the layer before
-                    this.anyway = setTimeout(() => { this.anyway = null; if (this.clusterOn === '1' && this.want) this._fade(100); }, SHOW_ANYWAY_MS);
+                    this._fade(100);
                 }
             } else if (this.aim === 0) this._fade(100);       // wanted again while fading out
         } else if (this.clusterOn !== '0') {
@@ -224,7 +230,6 @@ class Camera {
     }
     _fadeStop() {
         if (this.fadeTimer) { clearInterval(this.fadeTimer); this.fadeTimer = null; }
-        if (this.anyway) { clearTimeout(this.anyway); this.anyway = null; }
         this.aim = null;
     }
     /** To opacity 100 or 0 from where it is; at 0 the cluster goes off. */
@@ -248,8 +253,20 @@ class Camera {
         const p = this.clusterOn === '1' && this.sockUp && this.heard && this.tool && this.tool.state === 'showing' ? this.want || this.side : null;
         if (p === this.picture) return;
         this.picture = p;
+        if (p) this._timed('picture');
         try { this.onPicture(p); } catch (e) { this.log.warn('camera: picture ' + errText(e)); }
         if (p && this.want && this.aim !== 100 && this.alpha < 100) this._fade(100);
+    }
+    _timed(what) {
+        if (this.since && this.timing && this.timing[what] === null) {
+            this.timing[what] = Date.now() - this.since;
+            this.log.info('camera: ' + (what === 'unit' ? 'the unit shows our view' : 'the picture shows') + ' after ' + this.timing[what] + ' ms');
+        }
+    }
+    /** 'left' | 'right' | 'off', to the tool when it changes. */
+    _sendCrop() {
+        const v = this.crop(this.want);
+        if (v !== this.sentCrop && this._send({ cmd: 'crop', v: v })) this.sentCrop = v;
     }
     /** The unit shows the view last asked (currentState: DR_ACTIVE and its perspective). */
     _confirmed() {
@@ -336,7 +353,7 @@ class Camera {
         s.on('connect', () => {
             this.sockUp = true; this.sockErr = null; this.buf = '';
             this.log.info('camera tool: connected');
-            this.sentRect = null; this.place();
+            this.sentRect = null; this.place(); this.sentCrop = null;
             this.clusterOn = null; this._cluster();
             this.sentLook = null;
         });

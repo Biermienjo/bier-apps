@@ -89,6 +89,13 @@ bool MapFeeds::set_rect(const MapRect &r)
     return true;
 }
 
+void MapFeeds::set_side(int side)
+{
+    base_.side = side;
+    if (cluster_)
+        cluster_->set_side(side);
+}
+
 void MapFeeds::set_opacity(float opacity)
 {
     base_.opacity = opacity;
@@ -171,7 +178,9 @@ void MapFeeds::feed_hud(int64_t now_ms)
 
 int64_t MapFeeds::wake_in_ms(int64_t now_ms) const
 {
-    return hud_ ? hud_->wake_in_ms(now_ms) : -1;
+    /* amn-sideview-cam 0.5.0: the cluster's too, whose cropped picture goes through the scaling worker */
+    const int64_t a = hud_ ? hud_->wake_in_ms(now_ms) : -1, b = cluster_ ? cluster_->wake_in_ms(now_ms) : -1;
+    return a < 0 ? b : b < 0 || a < b ? a : b;
 }
 
 /* The cluster's without a copy. The HUD's copy of a new picture is made

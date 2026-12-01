@@ -41,7 +41,7 @@ const G = require('./kit/gauges');
 const fonts = require('./kit/fonts');
 const pack = require('./kit/pack');
 
-const VERSION = '0.8.2';
+const VERSION = '0.9.0';
 const W = 1600, H = 520;
 const LIGHT = ['de.bmw.infotainment.vehicle.Vehicle2', '1', 'statusLightStatus'];
 const BODY_LIGHT = ['de.bmw.body.Light', '1', ['StatusFunctionsIndicators', 'StatusFunctionsIndicators2']];
@@ -141,13 +141,15 @@ mgu.run({
             /* ---------- the cluster ---------- */
             const holdMs = () => Number(settings.get('hold')) || 1500;
             const camOn = () => settings.get('cluster') !== false;
-            const place = () => camrect.rect(settings.get('camW'), settings.get('camX'), settings.get('camY'));
+            const shape = () => camrect.shapeOf(settings.get('camShape'));
+            const place = () => camrect.rect(settings.get('camW'), settings.get('camX'), settings.get('camY'), shape());
             // 0.7.0: the Bier frame around the picture
             const frame = new CamFrame({ log: log, app: 'amn_sideview', font: () => B });
             const cam = new Camera({ ctx: ctx, log: log, enabled: camOn, night: () => settings.get('night') === true,
                 pauseHud: () => settings.get('pauseHud') !== false,
                 onPicture: (side) => frame.show(settings.get('frame') !== false ? side : null),
                 onAlpha: (a) => frame.opacity(a),
+                crop: (side) => (shape() === 'wide' || !side ? 'off' : side),
                 rect: () => camrect.text(place()), cookieFile: path.join(ctx.dataDir || __dirname, 'camera-cookie') });
             cam.start();
             let lastSide = null;
@@ -231,7 +233,7 @@ mgu.run({
                 cam.place(); update();
             };
             const nudge = (sx, sy) => {
-                const m2 = camrect.move(settings.get('camW'), settings.get('camX'), settings.get('camY'), sx, sy);
+                const m2 = camrect.move(settings.get('camW'), settings.get('camX'), settings.get('camY'), sx, sy, shape());
                 settings.set('camX', m2.dx); settings.set('camY', m2.dy); preview();
             };
             const resize = (w2) => { if (camrect.width(w2) !== camrect.width(settings.get('camW'))) { settings.set('camW', camrect.width(w2)); preview(); } };
@@ -332,6 +334,11 @@ mgu.run({
                 cv.text(big, rx, cy0 + 120, 76, showing ? C.text : C.faint, B);
                 const night = settings.get('night') === true;
                 cv.text(night ? 'Night look: black and white, lit things bright' : 'Normal colours', rx, cy0 + 162, 19, night ? C.blue : C.dim, M);
+                const tm = cam.timing;
+                if (tm && tm.picture !== null) {
+                    cv.text('Last time to picture: ' + (tm.picture / 1000).toFixed(1) + ' s' + (tm.unit === null ? '' : '  (camera unit ' + (tm.unit / 1000).toFixed(1) + ' s)'),
+                        rx, cy0 + 190, 17, C.dim, M);
+                }
                 const by = cy0 + 210, pw = Math.min(220, (rw - 16) / 2);
                 [['left', 'Test left'], ['right', 'Test right']].forEach((t, k) => {
                     const bx = rx + k * (pw + 16);
@@ -354,9 +361,16 @@ mgu.run({
                 cv.text('Position on the cluster', x0, top + 4, 26, C.text, B);
                 // the cluster in small, with the camera's rect
                 const mw = 600, k = mw / camrect.PANEL_W, mh = camrect.PANEL_H * k, my = top + 28;
+                // 0.9.0: the shape, beside the title
+                [['wide', 'Wide'], ['16:9', '16:9'], ['4:3', '4:3'], ['square', 'Square']].forEach((o, i) => {
+                    const x = Ar.right - 4 * 132 + i * 132, on = shape() === o[0];
+                    cv.roundRect(x, top - 22, 120, 40, 20, on ? C.accent : C.pill);
+                    cv.text(o[1], x + 60, top + 5, 18, C.text, Object.assign({ align: 'center' }, B));
+                    btn(cv, 'shape_' + o[0], x, top - 22, 120, 40, () => { settings.set('camShape', o[0]); preview(); }, 20);
+                });
                 cv.roundRect(x0, my, mw, mh, 16, C.card);
                 cv.fillRect(x0 + r.x * k, my + r.y * k, r.w * k, r.h * k, C.accent);
-                cv.text(r.w + ' x ' + r.h + '  at  ' + r.x + ', ' + r.y, x0 + mw / 2, my + mh + 34, 19, C.dim, Object.assign({ align: 'center' }, M));
+                cv.text(r.w + ' x ' + r.h + '  at  ' + r.x + ', ' + r.y + (shape() === 'wide' ? '' : '  ·  left signal: left part, right: right part'), x0 + mw / 2, my + mh + 34, 19, C.dim, Object.assign({ align: 'center' }, M));
                 // the arrows and Reset
                 const bx = x0 + mw + 40, s = 72, g = 10;
                 const key = (id, col, row, label, fn) => {
@@ -371,11 +385,11 @@ mgu.run({
                 key('pos_right', 2, 1, 'Right', () => nudge(1, 0));
                 key('pos_down', 1, 2, 'Down', () => nudge(0, 1));
                 // the size slider, with - and + for the controller
-                const sy = my + mh + 66, sx = x0 + 90, sw = mw - 180, f = camrect.fraction(r.w);
+                const sy = my + mh + 66, sx = x0 + 90, sw = mw - 180, full = camrect.width(settings.get('camW')), f = camrect.fraction(full);
                 const step = (id, x, label, d) => {
                     cv.roundRect(x, sy, 60, 52, 26, C.pill);
                     cv.text(label, x + 30, sy + 35, 28, C.text, Object.assign({ align: 'center' }, B));
-                    btn(cv, id, x, sy, 60, 52, () => resize(r.w + d * camrect.W_STEP), 26);
+                    btn(cv, id, x, sy, 60, 52, () => resize(full + d * camrect.W_STEP), 26);
                 };
                 step('size_down', x0, '-', -1);
                 step('size_up', x0 + mw - 60, '+', 1);

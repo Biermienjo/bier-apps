@@ -156,6 +156,16 @@ never `find /`. Useful paths:
 
 Patching files on the car is for trying things out; the lasting fix goes in this repo with a version bump.
 
+## Bier View 0.9.0 (not tried on the car)
+
+Shapes Wide / 16:9 / 4:3 / Square on the Position page (`camShape`, default wide; the size keeps meaning the 8:3
+width, so a squarer shape keeps the height). Squarer: tool 0.5.0 crops, left signal the picture's left part, right the
+right (Nathan: that is the blind spot; check on the car that the sides are right). The show was slow partly by our own
+doing: 0.8.0 kept the picture invisible until the tool's word or 0.6 s, and the frame was drawn at each signal. Now it
+fades in at once and each side's frame is drawn ahead. The Cameras page shows "Last time to picture" (and the camera
+unit's share): ask for that number if it is still slow. Nathan also said the layout was no longer nice (no detail yet:
+ask for a photo); the frame's edge and bar are slimmer now.
+
 ## Settings must survive updates (Nathan's rule)
 
 Every layout, position and setting must still be there after an update, in every app: never rename or remove a saved

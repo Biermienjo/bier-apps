@@ -129,6 +129,11 @@ public:
                 log_warn("rect: %s cannot be used", msg.at("rect").c_str());
             else
                 log_info("rect: the camera at %u,%u, %ux%u", r.x, r.y, r.w, r.h);
+        } else if (cmd == "crop" && msg.count("v")) {
+            /* amn-sideview-cam 0.5.0: "left" / "right": a rect squarer than the picture keeps that edge; "off" */
+            const std::string &v = msg.at("v");
+            if (v == "left" || v == "right" || v == "off")
+                feeds_->set_side(v == "left" ? -1 : v == "right" ? 1 : 0);
         } else if (cmd == "opacity" && msg.count("v")) {
             /* amn-sideview-cam: the app fades the camera in and out, "v" 0-100 */
             const long v = std::strtol(msg.at("v").c_str(), nullptr, 10);

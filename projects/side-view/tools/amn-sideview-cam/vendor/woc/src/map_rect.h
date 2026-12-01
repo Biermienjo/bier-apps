@@ -42,6 +42,22 @@ inline const char *parse_map_rect(const std::string &text, MapRect *out)
     return nullptr;
 }
 
+/* amn-sideview-cam 0.5.0: the part of a frame of fw x fh to show in a rect of rw x rh that is squarer than the frame,
+ * so nothing is stretched: the whole height, and a width of the rect's shape at the frame's left (side -1) or right
+ * (side 1) edge, where that camera sees the blind spot. *x is even, *w a multiple of 4. False (the whole frame) for
+ * side 0, and for a rect as wide as the frame's shape or wider. */
+inline bool side_crop(uint32_t fw, uint32_t fh, uint32_t rw, uint32_t rh, int side, uint32_t *x, uint32_t *w)
+{
+    if (!side || !fw || !fh || !rw || !rh)
+        return false;
+    const uint32_t cw = (uint32_t)((uint64_t)fh * rw / rh) & ~3u;
+    if (cw < 64 || cw + 4 > fw)
+        return false;
+    *w = cw;
+    *x = side < 0 ? 0 : (fw - cw) & ~1u;
+    return true;
+}
+
 /* The part of a decoded frame of fw x fh, drawn stretched over rect q of its
  * target, that the rect src of that target covers (a scene hosting the
  * target shows src stretched over its rect: cluster-render PROTOCOL.md

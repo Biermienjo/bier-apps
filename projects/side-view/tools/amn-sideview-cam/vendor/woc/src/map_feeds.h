@@ -55,6 +55,8 @@ public:
     /* Where in its target the cluster's layer is drawn, kept for a feed made
      * later (amn-sideview-cam). */
     bool set_rect(const MapRect &r);
+    /* amn-sideview-cam 0.5.0: the cluster's side_crop side, kept for a feed made later. */
+    void set_side(int side);
     /* The cluster's layer's opacity, kept for a feed made later
      * (amn-sideview-cam). */
     void set_opacity(float opacity);

@@ -16,7 +16,7 @@ const { Canvas } = require('./kit/canvas');
 const { loadClient } = require('./kit/cluster_render');
 const { PAD, BAR } = require('./camrect');
 
-const R_OUT = 30, R_IN = 22;
+const R_OUT = 22, R_IN = 14;
 const TILE = '#1c1c1e', WHITE = '#ffffff', AMBER = '#ff9f0a', STRIPES = ['#5fb4ff', '#1c69d4', '#e2001a'];
 const TARGET = 'panel', KLASS = 'alert', Z = 1000;     // the video is alert z 990
 const RETRY_MS = 30000;
@@ -36,16 +36,16 @@ function draw(r, side, font) {
     const left = side !== 'right', dir = left ? -1 : 1;
     const cy = PAD + r.h + BAR / 2;
     // the arrow at the signalled side's end of the bar, its name beside it
-    const ax = left ? 40 : w - 40;
-    cv.quad([[ax + dir * 20, cy], [ax, cy - 16], [ax, cy + 16], [ax + dir * 20, cy]], AMBER);
-    cv.quad([[ax + 1, cy - 6], [ax - dir * 18, cy - 6], [ax - dir * 18, cy + 6], [ax + 1, cy + 6]], AMBER);
-    cv.text(left ? 'Links' : 'Rechts', left ? ax + 34 : ax - 34, cy + 10, 28, WHITE,
+    const ax = left ? 32 : w - 32;
+    cv.quad([[ax + dir * 15, cy], [ax, cy - 12], [ax, cy + 12], [ax + dir * 15, cy]], AMBER);
+    cv.quad([[ax + 1, cy - 4], [ax - dir * 14, cy - 4], [ax - dir * 14, cy + 4], [ax + 1, cy + 4]], AMBER);
+    cv.text(left ? 'Links' : 'Rechts', left ? ax + 28 : ax - 28, cy + 8, 22, WHITE,
         Object.assign({ align: left ? 'left' : 'right' }, font || { font: 'bold' }));
-    // the stripes at the other end
-    const sx = left ? w - 100 : 28;
-    STRIPES.forEach((c, i) => {
-        const x = sx + i * 24;
-        cv.quad([[x, cy + 12], [x + 12, cy - 12], [x + 28, cy - 12], [x + 16, cy + 12]], c);
+    // the stripes at the other end, where the frame is wide enough for both
+    const sx = left ? w - 78 : 22;
+    if (w >= 260) STRIPES.forEach((c, i) => {
+        const x = sx + i * 18;
+        cv.quad([[x, cy + 9], [x + 9, cy - 9], [x + 21, cy - 9], [x + 12, cy + 9]], c);
     });
     const d = Buffer.from(Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length));
     for (let y = 0; y < h; y++) {
@@ -81,13 +81,33 @@ class CamFrame {
         this.log = o.log; this.app = o.app; this.font = o.font || (() => null); this.load = o.load || (() => loadClient({}));
         this.cr = null; this.ready = false; this.refs = null; this.key = ''; this.barSide = null;
         this.side = null; this.rect = null; this.failedAt = 0; this.alpha = 1;
+        this.cards = {}; this.cardsKey = ''; this.warm = null;
+    }
+    /* 0.9.0: each side's card drawn once per place and kept (in the app's own memory, not the renderer's), so the
+     * frame is there with the picture instead of being worked out pixel by pixel at each signal */
+    _card(r, side) {
+        const key = r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+        if (key !== this.cardsKey) { this.cards = {}; this.cardsKey = key; }
+        if (!this.cards[side]) {
+            const img = draw(r, side, this.font()), parts = strips(r), cut = {};
+            Object.keys(parts).forEach((k) => { cut[k] = crop(img, parts[k]); });
+            this.cards[side] = cut;
+        }
+        return this.cards[side];
+    }
+    _warm() {
+        if (this.warm) return;
+        this.warm = setTimeout(() => {
+            this.warm = null;
+            try { if (this.rect) { this._card(this.rect, 'left'); this._card(this.rect, 'right'); } } catch (e) { this.log.warn('frame: ' + e.message); }
+        }, 300);
     }
     /** r: the camera's { x, y, w, h }. Connects ahead, so a show is quick; holds no layers by itself. */
     place(r) {
         const moved = !this.rect || r.x !== this.rect.x || r.y !== this.rect.y || r.w !== this.rect.w || r.h !== this.rect.h;
         this.rect = r;
         if (!this.cr) this._connect();
-        if (moved) this._apply();
+        if (moved) { this._apply(); this._warm(); }
     }
     /** side: 'left' | 'right' while the camera picture shows, else null. */
     show(side) {
@@ -122,7 +142,7 @@ class CamFrame {
             const r = this.rect, key = r.x + ',' + r.y + ',' + r.w + ',' + r.h;
             if (key !== this.key) this._make(r, key);
             if (this.side !== this.barSide) {                            // only the bar differs between the sides
-                this.cr.pixels(this.refs.bottom, null, crop(draw(r, this.side, this.font()), strips(r).bottom));
+                this.cr.pixels(this.refs.bottom, null, this._card(r, this.side).bottom);
                 this.barSide = this.side;
             }
             Object.keys(this.refs).forEach((k) => this.cr.set(this.refs[k], { visible: true, opacity: this.alpha }));
@@ -130,7 +150,7 @@ class CamFrame {
     }
     _make(r, key) {
         this._drop();
-        const img = draw(r, this.side, this.font()), parts = strips(r), refs = this.refs = {};
+        const pixels = this._card(r, this.side), parts = strips(r), refs = this.refs = {};
         Object.keys(parts).forEach((k) => {
             const s = parts[k];
             const ref = this.cr.image({ target: TARGET, klass: KLASS, z: Z, exclusive: false, contend: true, visible: false,
@@ -138,7 +158,7 @@ class CamFrame {
                 opacity: this.alpha });
             if (!ref) throw new Error('layer refused by the client');
             refs[k] = ref;                                      // kept at once: a later failure drops these too
-            this.cr.pixels(ref, null, crop(img, s));
+            this.cr.pixels(ref, null, pixels[k]);
         });
         this.key = key; this.barSide = this.side;
     }
@@ -147,6 +167,7 @@ class CamFrame {
         this.refs = null; this.key = ''; this.barSide = null;
     }
     close() {
+        if (this.warm) { clearTimeout(this.warm); this.warm = null; }
         this._drop();
         if (this.cr) { try { this.cr.close(); } catch (e) { /* closing */ } }
         this.cr = null; this.ready = false;

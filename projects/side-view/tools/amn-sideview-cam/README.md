@@ -16,6 +16,10 @@ z 990, under Bier View's frame at 1000), so it is over Waze in Cockpit+'s FullVi
 `{"cmd":"rect","rect":"X,Y,W,H"}` moves and sizes it while it runs (`vendor/woc/src/main.cpp`, `map_feed.*`,
 `map_feeds.*`).
 
+0.5.0: a control command `{"cmd":"crop","v":"left"|"right"|"off"}`: in a rect squarer than the picture (8:3) the whole
+height and only the left or right part of the width are drawn, so nothing is stretched (`map_rect.h` `side_crop`,
+through the scaling worker upstream uses for the HUD; the cluster's feed now wakes the loop for that worker).
+
 0.4.0: a control command `{"cmd":"opacity","v":"0".."100"}` sets the video layer's opacity, for the app's fade.
 
 ## Whose code

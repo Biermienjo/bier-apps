@@ -47,6 +47,19 @@ let m = camrect.move(800, 5000, 0, 1, 0);                 // against the right e
 assert.strictEqual(camrect.rect(800, camrect.move(800, m.dx, m.dy, -1, 0).dx, 0).x, 1920 - 800 - camrect.PAD - 10);
 ok('camera place: default, moves of 10 px, always inside the cluster');
 
+// 0.9.0: squarer shapes keep the height and the centre, and are narrower
+assert.strictEqual(camrect.text(camrect.rect(672, 0, 0, 'wide')), '624,174,672,252');
+assert.strictEqual(camrect.text(camrect.rect(672, 0, 0, '4:3')), '792,174,336,252');
+assert.strictEqual(camrect.text(camrect.rect(672, 0, 0, 'square')), '834,174,252,252');
+assert.strictEqual(camrect.text(camrect.rect(672, 0, 0, '16:9')), '736,174,448,252');
+assert.strictEqual(camrect.text(camrect.rect(672, 0, 0, 'nonsense')), '624,174,672,252');
+for (const s of Object.keys(camrect.SHAPES)) for (const w of [480, 512, 704, 1440]) for (const d of [-5000, 5000]) {
+    const r = camrect.rect(w, d, d, s);
+    assert.ok(r.w % 4 === 0 && r.h % 4 === 0 && r.h === camrect.width(w) * 3 / 8 && r.x >= camrect.PAD && r.x + r.w + camrect.PAD <= 1920 &&
+        r.y >= camrect.PAD && r.y + r.h + camrect.BAR <= 720, s + ' ' + JSON.stringify(r));
+}
+ok('camera shapes: same height, narrower, inside the cluster');
+
 // the signals: held 1.5 s, nothing for hazards
 const D = new Indicators();
 D.feed({ controlIndicateDirection: 1 }, 1000);
@@ -269,10 +282,12 @@ async function fadeTests(ctx2, handlersNow, unit, toolNow, sock, server) {
     const status = (state) => tool.write(JSON.stringify({ ev: 'status', state }) + '\n');
     unit('DR_STANDBY', 3); log.length = 0; alphas.length = 0;
     cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(80);
-    assert.deepStrictEqual(log.filter((x) => x !== 'cluster 0'), [0, 'cluster 1'], 'invisible when it goes on');
-    log.length = 0; status('showing'); await sleep(350);
-    assert.deepStrictEqual(log, [20, 40, 60, 80, 100]);
-    ok('fade in: from the moment the picture shows');
+    await sleep(150);
+    assert.deepStrictEqual(log.filter((x) => x !== 'cluster 0'), [0, 'cluster 1', 50, 100], 'up at once, without waiting for the tool');
+    ok('fade in: 0.1 s from the moment the cluster goes on');
+    status('showing'); await sleep(60);
+    assert.ok(cam.timing && cam.timing.unit !== null && cam.timing.picture !== null && cam.timing.picture >= cam.timing.unit, JSON.stringify(cam.timing));
+    ok('the time to the picture is measured');
 
     log.length = 0; cam.set(null); await sleep(60);
     assert.ok(log.length && log.indexOf('cluster 0') < 0, 'still on while fading');
@@ -289,8 +304,27 @@ async function fadeTests(ctx2, handlersNow, unit, toolNow, sock, server) {
     cam.set(null); await sleep(350); log.length = 0;
     cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(1100);
     assert.strictEqual(log[log.length - 1], 100, JSON.stringify(log));
-    ok('no word from the tool: visible after 0.6 s anyway');
+    ok('no word from the tool: visible all the same');
     await cam.close(500);
+
+    // 0.9.0: a squarer camera: the tool told which side to keep, before the picture goes on
+    const said = [];
+    server.removeAllListeners('connection');
+    server.on('connection', (s) => s.on('data', (d) => String(d).split('\n').filter(Boolean).forEach((l) => {
+        const m = JSON.parse(l); if (m.cmd === 'cluster') said.push('cluster ' + m.on); if (m.cmd === 'crop') said.push('crop ' + m.v);
+    })));
+    let square = true;
+    const cam3 = new Camera({ ctx: ctx2, log: { info() {}, warn() {} }, pauseHud: () => false, crop: (side) => (square && side ? side : 'off') });
+    cam3.start(); await sleep(700); handlersNow().cameraProxyState('CAMERA_READY'); await sleep(600);
+    unit('DR_STANDBY', 3); said.length = 0;
+    cam3.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(100);
+    assert.deepStrictEqual(said.filter((x) => x !== 'cluster 0'), ['crop left', 'cluster 1']);
+    said.length = 0; cam3.set('right'); await sleep(60); unit('DR_ACTIVE', 4); await sleep(100);
+    assert.ok(said.indexOf('crop right') >= 0 && said.indexOf('crop left') < 0, JSON.stringify(said));
+    square = false; said.length = 0; await sleep(600);
+    assert.deepStrictEqual(said.filter((x) => /crop/.test(x)), ['crop off'], 'wide again: the whole picture');
+    ok('squarer camera: left signal keeps the left part, right the right');
+    await cam3.close(500);
 }
 
 function frameTests() {
@@ -299,7 +333,7 @@ function frameTests() {
     const alpha = (x, y) => img.d[(y * img.w + x) * 4 + 3];
     assert.strictEqual(alpha(414, 164), 0, 'the picture is clear');
     assert.strictEqual(alpha(0, 0), 0, 'the card has round corners');
-    assert.strictEqual(alpha(15, 15), 255, "the video's square corner is covered");
+    assert.strictEqual(alpha(11, 11), 255, "the video's square corner is covered");
     assert.strictEqual(alpha(414, 340), 255, 'the bar is solid');
     // the four strips leave out only clear pixels
     const parts = Object.keys(strips(r)).map((k) => strips(r)[k]);

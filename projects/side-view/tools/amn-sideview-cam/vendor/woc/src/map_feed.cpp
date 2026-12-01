@@ -114,6 +114,9 @@ void MapFeed::make_layer()
     cr::VideoOptions vo = cfg_.video;
     scaling_ = false;
     const uint32_t sw = q.w & ~3u, sh = q.h & ~3u;
+    /* amn-sideview-cam 0.5.0: which part of the picture a squarer rect on the cluster shows */
+    uint32_t cx = 0, cw = 0;
+    const bool cropped = cfg_.target != "hud" && side_crop(cfg_.video.w, cfg_.video.h, q.w, q.h, cfg_.side, &cx, &cw);
     if (hosted()) {
         /* Hosted: the part of the picture the host's src covers where the
          * map would be (q), where that part lands in the host's rect,
@@ -148,6 +151,22 @@ void MapFeed::make_layer()
         shape_.level_bits = cfg_.video.level_bits;
         log_info("render: hosted by a scene on %s: the map's %ux%u at %u,%u, as %ux%u", host_.into.c_str(), crop.w,
                  crop.h, crop.x, crop.y, dw, dh);
+    } else if (cropped) {
+        /* amn-sideview-cam 0.5.0: the picture's left or right part at its own pixels, the KOMBI scales it to the rect */
+        vo.w = cw;
+        vo.h = cfg_.video.h;
+        scaling_ = true;
+        shape_ = ScaleShape();
+        shape_.w = cfg_.video.w;
+        shape_.h = cfg_.video.h;
+        shape_.dw = cw;
+        shape_.dh = cfg_.video.h;
+        shape_.crop_x = cx;
+        shape_.crop_y = 0;
+        shape_.crop_w = cw;
+        shape_.crop_h = cfg_.video.h;
+        shape_.level_bits = cfg_.video.level_bits;
+        log_info("render: the camera's %s %u of %u columns", cfg_.side < 0 ? "left" : "right", cw, cfg_.video.w);
     } else if (cfg_.target == "hud" && cfg_.scale_down && (sw < cfg_.video.w || sh < cfg_.video.h) && sw >= 64 &&
                sh >= 32 && sw <= cfg_.video.w && sh <= cfg_.video.h) {
         q.x += (q.w - sw) / 2;
@@ -311,9 +330,19 @@ bool MapFeed::set_rect(const MapRect &r)
     uint32_t tw = 0, th = 0;
     if (!r.set() || (client_.connected() && target_size(client_.targets, cfg_.target, &tw, &th) && !r.fits(tw, th)))
         return false;
+    /* amn-sideview-cam 0.5.0: a new shape while cropping needs another part of the picture: a new layer */
+    const bool reshape = cfg_.side && cfg_.target != "hud" &&
+                         (uint64_t)r.w * cfg_.rect.h != (uint64_t)cfg_.rect.w * r.h;
     cfg_.rect = r;
+    if (layer_ && !hosted() && reshape) {
+        keep_newest();
+        client_.drop(layer_);
+        layer_ = 0;
+        make_layer();
+        return true;
+    }
     /* only the layer's place and size change: the KOMBI scales the video */
-    if (layer_ && !hosted() && !scaling_) {
+    if (layer_ && !hosted() && (!scaling_ || cfg_.target != "hud")) {
         lo_.x = (int)r.x;
         lo_.y = (int)r.y;
         lo_.w = r.w;
@@ -321,6 +350,19 @@ bool MapFeed::set_rect(const MapRect &r)
         client_.set(layer_, lo_);
     }
     return true;
+}
+
+void MapFeed::set_side(int side)
+{
+    if (side == cfg_.side)
+        return;
+    cfg_.side = side;
+    if (layer_ && !hosted() && cfg_.target != "hud") {
+        keep_newest();
+        client_.drop(layer_);
+        layer_ = 0;
+        make_layer();
+    }
 }
 
 void MapFeed::set_opacity(float opacity)

@@ -13,7 +13,7 @@ const { watchRetry } = require('./kit/watch-retry');
 const speedCard = require('./limit_card');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
-const READER_POLL_MS = 700;      // 0.6.1: 2 s, which came on top of the reader's own delay
+const READER_POLL_MS = 250;      // 0.7.0: was 2 s, then 0.7 s; the reader looks every 0.5 s and this comes on top of that
 const SPEED_MAX_AGE = 5000, SPEED_REDRAW_MS = 200;
 const TEXTURE_SCALE = 3, GLASS_SCALE = 4;
 const CARD_FILL = [52, 52, 52, 232];
@@ -28,6 +28,9 @@ const PARTS = [
     { row: 'WE_TC', enabled: 'turnCluster', keys: ['turnClusterX', 'turnClusterY', 'turnClusterSize'], base: [544, 120], target: 'panel', w: 138, h: 56, turn: true },
     // 0.5.0: Waze's speed limit with the car's own speed beside it (limit_card.js)
     { row: 'WE_LH', enabled: 'limitHud', keys: ['limitHudX', 'limitHudY', 'limitHudSize'], base: [260, 330], target: 'hud', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
+    // 0.7.0: Waze's alert cards (speed camera, ...) with their distance
+    { row: 'WE_AH', enabled: 'alertHud', keys: ['alertHudX', 'alertHudY', 'alertHudSize'], base: [415, 240], target: 'hud', w: 150, h: 44, alert: true },
+    { row: 'WE_AC', enabled: 'alertCluster', keys: ['alertClusterX', 'alertClusterY', 'alertClusterSize'], base: [544, 190], target: 'panel', w: 190, h: 56, alert: true },
     { row: 'WE_LC', enabled: 'limitCluster', keys: ['limitClusterX', 'limitClusterY', 'limitClusterSize'], base: [200, 330], target: 'panel', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true },
 ];
 const STATUS = {
@@ -50,6 +53,7 @@ const DETAILS = {
     'reader-off': ['Reader is not running', 'Cititorul nu este pornit'],
 };
 const DEMO_ETA = { arrival: '16:28', duration: '12 min', distance: '6 km', demo: true };
+const DEMO_ALERT = { kind: 'camera', distance: '200 m', demo: true };
 const DEMO_LIMIT = { limit: 50, speed: 57, demo: true };    // above the limit, so the red shows
 const DEMO_TURNS = [
     { kind: 'right', distance: '530 m', demo: true },
@@ -148,11 +152,12 @@ function drawOverlay(part, value) {
     const cv = new ScaledCanvas(w, h, TEXTURE_SCALE);
     cv.clear();
     const lanes = value.lanes;
-    const text = part.turn ? (value.demo ? 'Demo ' : '') + value.distance : (value.demo ? 'Demo  ' : '') + etaLabel(value);
+    const turnLike = part.turn || part.alert;
+    const text = turnLike ? (value.demo ? 'Demo ' : '') + value.distance : (value.demo ? 'Demo  ' : '') + etaLabel(value);
     const style = { align: 'center', font: 'bold', literal: true };
     const cluster = part.target === 'panel';
     const padding = cluster ? 14 : 9, margin = cluster ? TURN_CARD.margin : 1;
-    const iconWidth = 28, leading = part.turn && value.kind !== 'lanes' ? iconWidth + (cluster ? 5 : 8) : 0;
+    const iconWidth = 28, leading = turnLike && value.kind !== 'lanes' ? iconWidth + (cluster ? 5 : 8) : 0;
     const maxTextWidth = w - 2 * (padding + margin) - leading;
     const baseSize = 18;
     const size = Math.min(baseSize, baseSize * maxTextWidth / Math.max(1, cv.textWidth(text, baseSize, style)));
@@ -164,7 +169,18 @@ function drawOverlay(part, value) {
     const textCenter = left + padding + leading + bodyWidth / 2;
     if (cluster) drawClusterCard(cv, left, cardWidth, h, TURN_CARD);
     else cv.roundRect(left, 1, cardWidth, h - 2, 7, [24, 27, 31, 207]);
-    if (part.turn && value.kind.startsWith('fork-')) {
+    if (part.alert) {
+        // 0.7.0: a speed camera (a small camera with its lens) or any other alert (a warning triangle), in amber
+        if (value.kind === 'camera') {
+            cv.roundRect(iconCenter - 11, y - 8, 22, 15, 3, '#ff9f0a');
+            cv.circle(iconCenter, y - 1, 4, '#1c1c1e');
+            cv.quad([[iconCenter - 4, y - 8], [iconCenter - 2, y - 12], [iconCenter + 2, y - 12], [iconCenter + 4, y - 8]], '#ff9f0a');
+        } else {
+            cv.polyline([[iconCenter - 11, y + 9], [iconCenter, y - 11], [iconCenter + 11, y + 9], [iconCenter - 11, y + 9]], 3, '#ff9f0a');
+            cv.line(iconCenter, y - 3, iconCenter, y + 3, 3, '#ff9f0a');
+            cv.circle(iconCenter, y + 6.5, 1.6, '#ff9f0a');
+        }
+    } else if (part.turn && value.kind.startsWith('fork-')) {
         drawFork(cv, iconCenter, y, value.kind === 'fork-left');
     } else if (part.turn && value.kind === 'roundabout') {
         const x = iconCenter;
@@ -192,7 +208,7 @@ function drawOverlay(part, value) {
     return Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
 }
 
-const isClusterEta = part => part.target === 'panel' && !part.turn && !part.limit;
+const isClusterEta = part => part.target === 'panel' && !part.turn && !part.limit && !part.alert;
 
 function roundedDistance(dx, dy) {
     return dx > 0 && dy > 0 ? Math.sqrt(dx * dx + dy * dy) : Math.max(dx, dy);
@@ -273,8 +289,9 @@ function background({ app, settings, signals, log }) {
     const layers = new Map();
     const preview = displayPreview(signals, log, () => ready && !stopped, draw);
     const want = () => ready && PARTS.some(part => settings.get(part.enabled));
-    const wantNavigation = () => ready && PARTS.some(part => !part.limit && settings.get(part.enabled));
+    const wantNavigation = () => ready && PARTS.some(part => !part.limit && !part.alert && settings.get(part.enabled));
     const wantLimit = () => ready && PARTS.some(part => part.limit && settings.get(part.enabled));
+    const wantAlert = () => ready && PARTS.some(part => part.alert && settings.get(part.enabled));
     const polling = () => want() || (ready && !!settings.get('collect'));
     const drop = (part) => {
         const layer = layers.get(part);
@@ -289,13 +306,13 @@ function background({ app, settings, signals, log }) {
     function draw() {
         const now = Date.now();
         const fresh = (value, ttl) => value && now >= value.at && now - value.at < ttl ? value : null;
-        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 6500), read = fresh(data.limit, 5500);
+        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 6500), read = fresh(data.limit, 5500), alertRead = fresh(data.alert, 3000);
         // always there while switched on: without a limit it is still the speed
         const limit = speedCard.limitValue(read ? read.kmh : null, now - speedAt < SPEED_MAX_AGE ? speed : null);
         const sample = preview.current();
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
-            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && (part.limit ? limit : part.turn ? turn : eta);
+            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
             if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
             if (value) values.set(part, value);
         }
@@ -317,13 +334,13 @@ function background({ app, settings, signals, log }) {
             const shape = JSON.stringify(rect);
             if (!layer) {
                 const scale = isClusterEta(part) ? GLASS_SCALE : part.limit ? speedCard.SCALE : TEXTURE_SCALE;
-                const ref = client.image(Object.assign({ target, klass: 'overlay', z: part.turn ? 13 : 12,
+                const ref = client.image(Object.assign({ target, klass: 'overlay', z: part.alert ? 14 : part.turn ? 13 : 12,
                     iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit ? 5 : 2, contend: 0, yield: 1 }, rect));
                 if (!ref) continue;
                 layers.set(part, layer = { ref, target, shape });
             } else if (shape !== layer.shape) { client.set(layer.ref, rect); layer.shape = shape; }
             const value = values.get(part);
-            const key = (value.demo ? 'demo:' : '') + (part.limit ? [value.kmh, value.speed, value.over].join(':') : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : etaLabel(value));
+            const key = (value.demo ? 'demo:' : '') + (part.limit ? [value.kmh, value.speed, value.over].join(':') : part.alert ? [value.kind, value.distance].join(':') : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : etaLabel(value));
             if (layer.key === key) continue;
             if (isClusterEta(part)) {
                 const frame = glassFrame(part, value, layer.width);
@@ -345,6 +362,7 @@ function background({ app, settings, signals, log }) {
             leased = navigation;
             // its own lease in the reader (it runs out by itself); the answer carries the ETA and turn too
             if (limit && !stopped) data = await request('limit');
+            if (wantAlert() && !stopped) data = await request('alert');
         } catch (error) {
             data = Object.assign({}, data, { code: 'unavailable', captureDetail: error.code === 'EACCES' ? 'access-denied' :
                 error.code === 'ENOENT' ? 'reader-off' : '' });
@@ -391,11 +409,11 @@ function background({ app, settings, signals, log }) {
 }
 
 // 0.6.0: the screen in the Bier style (screen.js). The bar buttons only matter where the screen takes no touch.
-const BAR = { BTN_ARRIVAL: ['WE', 'WE_CL'], BTN_TURNS: ['WE_TH', 'WE_TC'], BTN_SPEED: ['WE_LH', 'WE_LC'] };
+const BAR = { BTN_ARRIVAL: ['WE', 'WE_CL'], BTN_TURNS: ['WE_TH', 'WE_TC'], BTN_SPEED: ['WE_LH', 'WE_LC'], BTN_ALERTS: ['WE_AH', 'WE_AC'] };
 
 function start(ctx) {
     const { app, ui, settings, background, log } = ctx;
-    const samples = PARTS.map(part => (part.limit ? [DEMO_LIMIT] : part.turn ? DEMO_TURNS : [DEMO_ETA]).map(value => ({ part, value })));
+    const samples = PARTS.map(part => (part.limit ? [DEMO_LIMIT] : part.alert ? [DEMO_ALERT] : part.turn ? DEMO_TURNS : [DEMO_ETA]).map(value => ({ part, value })));
     const screen = createScreen({ settings, background, parts: PARTS, sizes: SIZE, samples, bounds, position, stepOf, etaLabel,
         statusText: code => (STATUS[code] || STATUS.idle)[0] });
     for (const [id, rows] of Object.entries(BAR)) {

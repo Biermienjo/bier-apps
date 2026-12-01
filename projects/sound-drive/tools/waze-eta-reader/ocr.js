@@ -233,7 +233,8 @@ function readTurnDistance(frame, width, height, rect, threshold, templates) {
         const result = match(glyphs, pattern + unit, templates, cap);
         if (!result || result.cost > 0.21) continue;
         const value = result.text.slice(0, -unit.length);
-        if (Number(value.replace(',', '.')) > 0) return value + ' ' + unit;
+        // 0.5.2: "0 m" is a distance too (the turn is here): the card shows it at the moment of the manoeuvre
+        if (Number(value.replace(',', '.')) >= 0) return value + ' ' + unit;
     }
     return null;
 }
@@ -390,9 +391,46 @@ function readLanes(frame, width, height, layout) {
 }
 
 
+// 0.5.2: while Waze shows its top buttons (bookmark, search, Stop) the fullscreen card sits about 130 px lower (its top
+// edge at 145 instead of 15). The shift, in reference pixels: the card's black top edge found on three columns.
+function cardShift(frame, width, height) {
+    const dark = (x, y) => {
+        const i = (y * width + x) * 4;
+        return Math.max(frame[i], frame[i + 1], frame[i + 2]) < 24;
+    };
+    const xs = [640, 700, 760].map(x => Math.round(x * width / 1920));
+    let top = -1, run = 0;
+    for (let y = 0; y < Math.round(height * 0.58); y++) {
+        if (xs.every(x => dark(x, y))) { if (!run) top = y; if (++run >= Math.round(height * 0.055)) break; }
+        else { run = 0; top = -1; }
+    }
+    if (run < Math.round(height * 0.055)) return 0;
+    const shift = (top - Math.round(height * 15 / 720)) * 480 / height;
+    return shift > 60 && shift < 140 ? shift : 0;
+}
+
 function readTurn(frame, width, height, templates, layout) {
-    const areas = (layout === 'dashboard' && cardAreas(frame, width, height)) || TURNS[layout];
-    if (!areas || frame.length !== width * height * 4) return null;
+    if (frame.length !== width * height * 4) return null;
+    let areas = (layout === 'dashboard' && cardAreas(frame, width, height)) || TURNS[layout];
+    if (!areas) return null;
+    if (layout === 'dashboard') {
+        // 0.5.2: a card with a lane row or "Go straight on" centres its first row: no icon where the others have it.
+        // Then the icon is the first tall glyph of the row, and the distance follows it.
+        const there = line(frame, width, height, areas[0], 187);
+        if (!there.length && cardAreas(frame, width, height)) {
+            const row = [830, areas[0][1], 1110, areas[0][3]], found = line(frame, width, height, row, 187);
+            const icon = found.find(g => g.height >= height * 0.055 && g.aspect < 1.3);
+            if (icon) {
+                const x = (px) => row[0] + px * (row[2] - row[0]) / ((row[2] - row[0]) * width / 1280);
+                const left = x(icon.start) - 2, right = x(icon.end) + 1;
+                areas = [[left, areas[0][1], right, areas[0][3]], [right + 1, areas[1][1], 1110, areas[1][3]]];
+            }
+        }
+    }
+    if (layout === 'fullscreen') {
+        const shift = cardShift(frame, width, height);
+        if (shift) areas = areas.map(a => [a[0], a[1] + shift, a[2], a[3] + shift]);
+    }
     const exit = roundabout(frame, width, height, areas[0], templates);
     if (exit === 0) return null;
     const fork = exit === null ? readFork(frame, width, height, areas[0]) : null;
@@ -420,6 +458,47 @@ function readTurn(frame, width, height, templates, layout) {
         }
     }
     return null;
+}
+
+// 0.5.2: a Waze alert card (speed camera, average speed check, ...) sits over the arrival card in the fullscreen
+// layout: its title, "In 240 m", and an orange button (Close; or Still there / Not there once it is passed). The
+// kind is told by the icon top right (a speed camera is orange and cream), the distance read after "In".
+const ORANGE = (f, i) => f[i] > 230 && f[i + 1] > 110 && f[i + 1] < 175 && f[i + 2] < 70;
+function readAlert(frame, width, height, templates) {
+    if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return null;
+    const sx = width / 1920, sy = height / 720;
+    // the orange button: a run of orange rows down the card's middle, in the lower half
+    const x = Math.round(400 * sx);
+    let top = -1, run = 0;
+    for (let y = Math.round(430 * sy); y < height; y++) {
+        if (ORANGE(frame, (y * width + x) * 4)) { if (!run) top = y; run++; } else if (run < 30) { run = 0; top = -1; } else break;
+    }
+    if (run < 30 * sy) return null;
+    // the distance row above it: "In 240 m", its text 28 to 62 px above the button
+    const rect = [198 * sx * 1280 / width, (top - 62 * sy) * 480 / height, 430 * sx * 1280 / width, (top - 28 * sy) * 480 / height];
+    let distance = null;
+    for (const threshold of [160, 185, 140, 205]) {
+        const glyphs = line(frame, width, height, rect, threshold);
+        if (glyphs.length < 4) continue;
+        const cap = Math.max(...glyphs.map(g => g.height));
+        for (const unit of ['km', 'm']) for (const pattern of DISTANCES) {
+            const result = match(glyphs, 'ln' + pattern + unit, templates, cap);
+            if (!result || result.cost > 0.24) continue;
+            const value = result.text.slice(2, -unit.length);
+            if (Number(value.replace(',', '.')) >= 0) { distance = value + ' ' + unit; break; }
+        }
+        if (distance) break;
+    }
+    if (!distance) return null;
+    // the icon: orange pixels to the right of the text, above the button
+    let icon = 0;
+    for (let y = Math.round((top - 190 * sy)); y < top - 24 * sy; y += 2) {
+        for (let xx = Math.round(640 * sx); xx < Math.round(800 * sx); xx += 2) {
+            const i = (y * width + xx) * 4;
+            icon += +(frame[i] > 200 && frame[i + 1] > 90 && frame[i + 1] < 190 && frame[i + 2] < 90);
+        }
+    }
+    return { kind: icon >= 20 ? 'camera' : 'alert', distance };
 }
 
 const WAZE_DOCK = [
@@ -472,7 +551,8 @@ function readSpeedLimit(frame, width, height, templates, layout) {
     // 0.5.0: the sign sits lower while Waze shows its top buttons (search, Stop): look 95 px (reference) further down
     for (let dy = -7; dy <= 95; dy++) for (let dx = -7; dx <= 7; dx++) {
         const x = origin[0] + dx, y = origin[1] + dy;
-        for (const radius of [14, 16, 18, 20, 22]) {
+        // 0.5.2: the sign grows (radius up to 32) while the car is over the limit
+        for (const radius of [14, 16, 18, 20, 22, 26, 30]) {
             let rim = 0, disc = 0;
             for (let a = 0; a < 16; a++) {
                 const angle = a * Math.PI / 8, u = Math.cos(angle) * radius, v = Math.sin(angle) * radius;
@@ -501,4 +581,4 @@ function readSpeedLimit(frame, width, height, templates, layout) {
     return counts.size === 1 && [...counts.values()][0] >= 2 ? [...counts.keys()][0] : null;
 }
 
-module.exports = { model, readEta, readMetricTrip, readTurn, readSpeedLimit, hasWazeDock };
+module.exports = { model, readEta, readMetricTrip, readTurn, readSpeedLimit, readAlert, hasWazeDock };

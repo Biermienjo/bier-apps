@@ -11,7 +11,7 @@ const speedCard = require('./limit_card');
 const STEP = 10;
 /** The pages with parts: [id, rail label, title, [HUD part row, cluster part row]]. */
 const KINDS = [['arrival', 'Arrival', 'Arrival time', ['WE', 'WE_CL']], ['turns', 'Turns', 'Next turn', ['WE_TH', 'WE_TC']],
-    ['speed', 'Speed', 'Limit and your speed', ['WE_LH', 'WE_LC']]];
+    ['speed', 'Speed', 'Limit and your speed', ['WE_LH', 'WE_LC']], ['alerts', 'Alerts', 'Waze alerts', ['WE_AH', 'WE_AC']]];
 const TURN_DEMOS = ['Right', 'Left', 'Round', 'Lanes', 'Keep L', 'Keep R'];
 const SCREEN_NAME = { hud: 'Head-up display', panel: 'Instrument cluster' };
 const MOVES = [['LEFT', 'Left', 0, -STEP], ['RIGHT', 'Right', 0, STEP], ['UP', 'Up', 1, -STEP], ['DOWN', 'Down', 1, STEP]];
@@ -22,6 +22,7 @@ const ICONS = {
     turns: (cv, cx, cy, c) => { cv.line(cx - 8, cy + 14, cx - 8, cy - 3, 4, c); cv.line(cx - 8, cy - 3, cx + 11, cy - 3, 4, c);
         cv.line(cx + 4, cy - 10, cx + 12, cy - 3, 4, c); cv.line(cx + 4, cy + 4, cx + 12, cy - 3, 4, c); },
     speed: (cv, cx, cy, c) => { cv.arc(cx, cy, 11, 15, 0, 360, c); cv.circle(cx, cy, 4, c); },
+    alerts: (cv, cx, cy, c) => { cv.polyline([[cx - 14, cy + 11], [cx, cy - 14], [cx + 14, cy + 11], [cx - 14, cy + 11]], 3, c); cv.line(cx, cy - 4, cx, cy + 3, 3, c); },
     frames: (cv, cx, cy, c) => { cv.roundRect(cx - 15, cy - 10, 30, 22, 5, c); cv.circle(cx, cy + 1, 7, UI.C.rail); cv.circle(cx, cy + 1, 3, c); },
 };
 
@@ -78,7 +79,7 @@ function createScreen(o) {
             TURN_DEMOS.forEach((label, i) => UI.button(cv, 'demo' + i + '_' + id, x + 28 + i * (small + 10), y + 240, small, 48, label,
                 () => act.demo(part, i), now === samples[i]));
         } else {
-            UI.button(cv, 'demo0_' + id, x + 28, y + 240, w - 56, 48, kind === 'speed' ? 'Demo: limit 50, driving 57' : 'Demo arrival',
+            UI.button(cv, 'demo0_' + id, x + 28, y + 240, w - 56, 48, kind === 'speed' ? 'Demo: limit 50, driving 57' : kind === 'alerts' ? 'Demo: speed camera in 200 m' : 'Demo arrival',
                 () => act.demo(part, 0), now === samples[0]);
         }
         UI.text(cv, snapshot().ready ? 'A demo shows only while standing still' : 'A demo needs READY and standing still',
@@ -86,7 +87,7 @@ function createScreen(o) {
     }
 
     function overview(cv, x, top, w, bottom, state) {
-        const data = state.data || {}, each = (w - 40) / 3, h = Math.min(330, bottom - top);
+        const data = state.data || {}, each = (w - 60) / 4, h = Math.min(330, bottom - top);
         const turn = data.turn, limit = data.limit ? data.limit.kmh : null;
         const shown = speedCard.limitValue(limit, state.speed === undefined ? null : state.speed);
         const values = {
@@ -94,6 +95,7 @@ function createScreen(o) {
             turns: turn ? [turn.distance || '-', turn.kind + (turn.exit ? ', exit ' + turn.exit : '')] : ['-', 'No turn read'],
             // as on the card: your speed, red above the limit
             speed: [shown.speed === null ? '-' : shown.speed + ' km/u', limit === null ? 'No limit read' : 'Waze limit ' + limit + ' km/u'],
+            alerts: data.alert ? [data.alert.distance, data.alert.kind === 'camera' ? 'Speed camera' : 'Alert ahead'] : ['-', 'No alert shown'],
         };
         KINDS.forEach((k, i) => {
             const cx = x + i * (each + 20);
@@ -129,7 +131,7 @@ function createScreen(o) {
         const area = UI.area(cv), state = snapshot();
         cv.fillRect(0, 0, 1600, 520 + (cv.extra || 0), UI.C.bg);
         const rail = [['overview', 'Overview', ICONS.overview]].concat(KINDS.map((k) => [k[0], k[1], ICONS[k[0]]]), [['frames', 'Frames', ICONS.frames]]);
-        const x0 = UI.rail(cv, area, rail, page, act.go, 82);
+        const x0 = UI.rail(cv, area, rail, page, act.go, 70);
         const kind = KINDS.find((k) => k[0] === page);
         UI.text(cv, kind ? kind[2] : page === 'frames' ? 'Frame collector' : 'Overview', x0 + 4, area.y + 36, 28, UI.C.text, { bold: true });
         if (selected()) UI.button(cv, 'demo_stop', area.right - 220, area.y, 220, 50, 'Stop demo', act.stopDemo, true);
@@ -143,7 +145,8 @@ function createScreen(o) {
             framesPage(cv, x0, top, w, bottom, state);
         } else overview(cv, x0, top, w, bottom, state);
         const any = parts.some((p) => settings.get(p.enabled));
-        const status = !any ? 'All displays off' : !state.ready ? 'Waiting for READY' : o.statusText((state.data || {}).code);
+        const pace = state.data && state.data.pace && state.data.pace.everyMs ? ' · every ' + (state.data.pace.everyMs / 1000).toFixed(1) + ' s' : '';
+        const status = !any ? 'All displays off' : !state.ready ? 'Waiting for READY' : o.statusText((state.data || {}).code) + pace;
         UI.chips(cv, x0, area.bottom - 44, area.right, [
             ['Reader', !any ? UI.C.grey : state.ready ? UI.C.green : UI.C.amber, status],
             ['Cluster', state.clusterVisible ? UI.C.green : UI.C.grey, state.clusterVisible ? 'Shown' : 'Nothing shown'],

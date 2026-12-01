@@ -3,17 +3,20 @@
 const fs = require('fs');
 const net = require('net');
 const { execFile } = require('child_process');
-const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, hasWazeDock } = require('./ocr');
+const { model, readEta, readMetricTrip, readTurn, readSpeedLimit, readAlert, hasWazeDock } = require('./ocr');
 const { createCollector } = require('./collector');
 // 0.5.0: a picture every 1.5 s, not every 4 (reading one takes a few ms on a PC): a turn or a limit needs two that
 // agree, so it showed after 8 s and followed the road 4 s behind
-const INTERVAL = 1500;
+// 0.5.2: every 0.5 s (a picture is grabbed and read in well under that on a PC; the app shows the rate it gets)
+const INTERVAL = 500;
 const MAX_BACKOFF = 24000;
 const CAPTURE_TIMEOUT = 4500;
 const KEEP = 120000;
 const TURN_KEEP = 6000;
 const LEASE = 12000;
 const LIMIT_KEEP = 5000;
+const ALERT_KEEP = 2500;      // 0.5.2: a Waze alert card (speed camera ...) with its distance
+const TURN_MISSES = 4;        // frames in a row without the turn card before it goes
 const START_WINDOW = 45000;
 const FRAME = '/run/waze-eta-reader/frame.rgb';
 const SOCKET = '/run/waze-eta-reader/control.sock';
@@ -32,25 +35,28 @@ function sameTrip(previous, current) {
 }
 
 function state(now) {
-    const ends = { navigation: 0, limit: 0, collect: 0 };
+    const ends = { navigation: 0, limit: 0, collect: 0, alert: 0 };
     let front = null, bootstrap = 0, generation = 0, guidance = false, maneuvers = false;
     let last = null, candidate = null, code = 'idle';
-    let lastTurn = null, candidateTurn = null, missedTurn = false;
+    let lastTurn = null, candidateTurn = null, turnMisses = 0;
     let candidateLanes = '';
-    const clearTurn = () => { lastTurn = candidateTurn = null; missedTurn = false; candidateLanes = ''; };
+    const clearTurn = () => { lastTurn = candidateTurn = null; turnMisses = 0; candidateLanes = ''; };
+    let lastAlert = null, candidateAlert = null;
+    const clearAlert = () => { lastAlert = candidateAlert = null; };
     let lastLimit = null, candidateLimit = null;
     const clearLimit = () => { lastLimit = candidateLimit = null; };
     const leased = (channel) => now() < ends[channel];
-    const active = () => leased('navigation') || leased('limit') || leased('collect');
+    const active = () => leased('navigation') || leased('limit') || leased('collect') || leased('alert');
     const canCapture = () => front === true || (front === null && (guidance || now() < bootstrap));
     return {
         start(channel = 'navigation', turns = true) {
             if (!active()) {
                 bootstrap = now() + START_WINDOW;
                 generation++; last = null; candidate = null; code = 'waiting';
-                clearTurn(); clearLimit();
+                clearTurn(); clearLimit(); clearAlert();
             }
             if (channel === 'limit' && !leased('limit')) clearLimit();
+            if (channel === 'alert' && !leased('alert')) clearAlert();
             if (channel === 'navigation') {
                 if (maneuvers && !turns) clearTurn();
                 maneuvers = turns;
@@ -61,25 +67,34 @@ function state(now) {
             ends.navigation = 0;
             last = candidate = null;
             clearTurn();
-            if (!active()) { generation++; code = 'idle'; clearLimit(); }
+            if (!active()) { generation++; code = 'idle'; clearLimit(); clearAlert(); }
         },
         setFront(value) {
             if (value === front) return false;
             front = value; generation++; candidate = null; code = value ? 'waiting' : 'hidden';
-            clearTurn(); clearLimit();
+            clearTurn(); clearLimit(); clearAlert();
             return true;
         },
         setGuidance(value) { guidance = value === true || value === 1; },
         captureToken() { return active() && canCapture() ? generation : null; },
         stopCollect() {
             ends.collect = 0;
-            if (!active()) { generation++; code = 'idle'; last = candidate = null; clearTurn(); clearLimit(); }
+            if (!active()) { generation++; code = 'idle'; last = candidate = null; clearTurn(); clearLimit(); clearAlert(); }
         },
+        wantsAlert: () => leased('alert'),
         wantsCollect: () => leased('collect'),
         wantsLimit: () => leased('limit'),
         wantsManeuvers: () => leased('navigation') && maneuvers,
-        result(token, value, reason, turn, limit, capturedAt = now()) {
+        result(token, value, reason, turn, limit, capturedAt = now(), alert = null) {
             if (!active() || !canCapture() || token !== generation) return;
+            // 0.5.2: an alert card (speed camera ...) and its distance; two frames of the same kind, then it follows
+            if (!leased('alert')) clearAlert();
+            else if (alert) {
+                const previous = candidateAlert;
+                lastAlert = previous && previous.kind === alert.kind && capturedAt > previous.at && capturedAt - previous.at < ALERT_KEEP ?
+                    { kind: alert.kind, distance: alert.distance, at: capturedAt } : null;
+                candidateAlert = { kind: alert.kind, at: capturedAt };
+            }
             // 0.5.0: a frame without a sign (a bubble over it for a moment) does not take the limit away; it goes
             // by itself after LIMIT_KEEP, and a different value needs two frames as before
             if (!leased('limit')) clearLimit();
@@ -91,13 +106,12 @@ function state(now) {
                 candidateLimit = { kmh: limit, at: capturedAt };
             }
             if (!leased('navigation')) return;
-            if (!maneuvers || !value || !turn) {
-                if (missedTurn) clearTurn();
-                else {
-                    missedTurn = true; candidateTurn = null; candidateLanes = '';
-                    if (lastTurn && lastTurn.kind === 'lanes') lastTurn = null;
-                    else if (lastTurn) delete lastTurn.lanes;
-                }
+            // 0.5.2: a turn is read without the arrival card too (an alert card covers it), and a card missed for a
+            // frame or two (a bubble over it) does not take the turn away: it takes TURN_MISSES frames in a row
+            if (!maneuvers || !turn) {
+                if (!maneuvers || ++turnMisses >= TURN_MISSES) clearTurn();
+                else if (lastTurn && lastTurn.kind === 'lanes') lastTurn = null;
+                else if (lastTurn) delete lastTurn.lanes;
             } else {
                 const key = turn.kind + ':' + (turn.exit || '');
                 const verified = lastTurn && lastTurn.kind === turn.kind && lastTurn.exit === turn.exit &&
@@ -108,7 +122,7 @@ function state(now) {
                     if (candidateTurn !== key || candidateLanes !== laneKey) delete lastTurn.lanes;
                     if (turn.kind === 'lanes' && !lastTurn.lanes) lastTurn = null;
                 } else lastTurn = null;
-                missedTurn = false;
+                turnMisses = 0;
                 candidateTurn = key;
                 candidateLanes = laneKey;
             }
@@ -129,6 +143,7 @@ function state(now) {
             return { code: canCapture() ? code : front === null ? 'no-screen-event' : 'hidden', active: true,
                 eta: leased('navigation') && age >= 0 && age < KEEP ? last : null,
                 limit: leased('limit') && canCapture() && limitAge >= 0 && limitAge < LIMIT_KEEP ? lastLimit : null,
+                alert: leased('alert') && canCapture() && lastAlert && now() - lastAlert.at >= 0 && now() - lastAlert.at < ALERT_KEEP ? lastAlert : null,
                 turn: leased('navigation') && maneuvers && canCapture() && lastTurn && now() - lastTurn.at < TURN_KEEP ? lastTurn : null };
         },
     };
@@ -199,6 +214,12 @@ function run() {
     }
 
     let capturing = false, timer = null, nextCapture = 0, captureFailures = 0;
+    // 0.5.2: how fast it really looks, for the app's screen: the time between pictures, and a picture's grab and read
+    const rate = { at: 0, every: 0, grab: 0, read: 0, noted(at, total, read) {
+        const ema = (old, v) => (old ? Math.round(old * 0.7 + v * 0.3) : v);
+        if (this.at) this.every = ema(this.every, at - this.at);
+        this.at = at; this.grab = ema(this.grab, total - read); this.read = ema(this.read, read);
+    } };
     let captureDetail = '';
     function clearFrame() { try { fs.unlinkSync(FRAME); } catch (error) {} }
     function scheduleCapture() {
@@ -241,16 +262,20 @@ function run() {
                 if (!dims) { failedCapture(token, captureDetail, 'capture-format'); return; }
                 const frame = fs.readFileSync(FRAME);
                 if (!templates) templates = model([require('./eta-atlas.json')]);
+                const readStart = Date.now();
                 const eta = readEta(frame, dims[0], dims[1], templates);
+                // 0.5.2: an alert card covers the arrival card in the fullscreen layout: the layout is then told by the
+                // alert, and the turn and the limit are read all the same
+                const alert = probe.wantsAlert() ? readAlert(frame, dims[0], dims[1], templates) : null;
                 let limit = null;
-                if (probe.wantsLimit() && hasWazeDock(frame, dims[0], dims[1])) {
-                    const layout = eta ? (/ (m|km)$/.test(eta.distance) ? eta.layout : null) :
-                        readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null;
-                    if (layout) limit = readSpeedLimit(frame, dims[0], dims[1], templates, layout);
-                }
-                const turn = eta && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, eta.layout) : null;
+                const dock = probe.wantsLimit() && hasWazeDock(frame, dims[0], dims[1]);
+                const layout = eta ? eta.layout : alert ? 'fullscreen' :
+                    ((dock || probe.wantsManeuvers()) && readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null);
+                if (dock && layout && (!eta || / (m|km)$/.test(eta.distance))) limit = readSpeedLimit(frame, dims[0], dims[1], templates, layout);
+                const turn = layout && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, layout) : null;
                 captureFailures = 0;
-                probe.result(token, eta, 'no-eta', turn, limit, capturedAt);
+                rate.noted(capturedAt, Date.now() - capturedAt, Date.now() - readStart);
+                probe.result(token, eta, 'no-eta', turn, limit, capturedAt, alert);
                 // 0.4.0: frames kept for calibration, only with the switch on (collector.js)
                 if (probe.wantsCollect() && dims[0] === 1920 && dims[1] === 720) collector.offer(frame, !!eta);
             } catch (err) {
@@ -276,14 +301,16 @@ function run() {
             }
             else if (command === 'stop') probe.stop();
             else if (command === 'limit') probe.start('limit');
+            else if (command === 'alert') probe.start('alert');
             else if (command === 'collect') probe.start('collect');
             else if (command === 'cstop') probe.stopCollect();
             else if (command === 'cclear') collector.clear();
             else if (command !== 'get' && command !== 'cstat') { socket.destroy(); return; }
             // 'cstat', 'collect', 'cstop', 'cclear' answer with what is kept; the others as before
             if (command[0] === 'c') { socket.end(JSON.stringify({ frames: collector.status() }) + '\n'); }
-            else socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail })) + '\n');
-            if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect') refreshGuidance();
+            else socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail,
+                pace: { everyMs: rate.every, grabMs: rate.grab, readMs: rate.read } })) + '\n');
+            if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect' || command === 'alert') refreshGuidance();
             scheduleCapture();
         });
     });

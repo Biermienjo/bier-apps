@@ -18,6 +18,23 @@ assert.strictEqual(read(null).kmh, 30, 'a frame without the sign: the limit stay
 time += 6000; reader.start('limit');
 assert.strictEqual(reader.snapshot().limit, null, 'and is gone after five seconds');
 console.log('ok   the reader gives a limit two frames agree on');
+const al = state(() => time);
+al.setFront(true); al.start('alert');
+const seeAlert = (a) => { time += 500; al.start('alert'); al.result(al.captureToken(), null, 'no-eta', null, null, time, a); return al.snapshot().alert; };
+assert.strictEqual(seeAlert({ kind: 'camera', distance: '300 m' }), null, 'one frame is not enough');
+assert.deepStrictEqual(Object.assign({}, seeAlert({ kind: 'camera', distance: '280 m' })), { kind: 'camera', distance: '280 m', at: time });
+assert.strictEqual(seeAlert(null).distance, '280 m', 'a frame without it: it stays a moment');
+time += 3000; al.start('alert');
+assert.strictEqual(al.snapshot().alert, null, 'and goes after 2.5 s');
+// a turn is read without the arrival card (an alert covers it), and a few frames without the card keep it
+const tn = state(() => time);
+tn.setFront(true); tn.start('navigation', true);
+const seeTurn = (turn) => { time += 500; tn.start('navigation', true); tn.result(tn.captureToken(), null, 'no-eta', turn, null, time); return tn.snapshot().turn; };
+seeTurn({ kind: 'straight', distance: '900 m' });
+assert.strictEqual(seeTurn({ kind: 'straight', distance: '880 m' }).distance, '880 m', 'two frames, with no arrival card');
+assert.ok(seeTurn(null) && seeTurn(null) && seeTurn(null), 'three frames without the card keep it');
+assert.strictEqual(seeTurn(null), null, 'the fourth takes it away');
+console.log('ok   the reader: alerts, and turns without the arrival card');
 
 const asked = [];
 let answer = { code: 'waiting' };
@@ -88,6 +105,19 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     const ring = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 190 && px[i + 1] < 90 && px[i + 2] < 90 && px[i + 3] > 200) n++; return n; };
     assert.strictEqual(ring(last().px), 0, 'no sign rim either');
     console.log('ok   no limit read: the speed stays, without a limit');
+    values.limitHud = false; values.alertHud = true; values.cluster = false;
+    asked.length = 0; uploads.length = 0;
+    answer = { code: 'live', alert: { kind: 'camera', distance: '200 m', at: Date.now() } };
+    settings.set('alertHud', true);
+    await wait(80);
+    assert.ok(asked.indexOf('alert') >= 0, 'the alert lease is asked for: ' + asked.join(' '));
+    assert.ok(Object.keys(layers).length === 1 && uploads.length > 0, 'a card for the alert');
+    const card = layers[Object.keys(layers)[0]];
+    assert.ok(card.target === 'hud' && card.z === 14, JSON.stringify(card));
+    answer = { code: 'live', alert: null };
+    await wait(700);
+    assert.strictEqual(Object.keys(layers).length, 0, 'no alert: no card');
+    console.log('ok   an alert card on the HUD while Waze shows one');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -61,8 +61,9 @@ const onScreen = () => Object.keys(targets).forEach((k) => { const t = targets[k
     await tap('quick_WE');
     console.log('ok   overview: what is read, and every part on or off');
     const KEYS = { WE: ['hud', 'x', 'y', 'size'], WE_CL: ['cluster', 'clusterX', 'clusterY', 'clusterSize'], WE_TH: ['turnHud', 'turnHudX', 'turnHudY', 'turnHudSize'],
-        WE_TC: ['turnCluster', 'turnClusterX', 'turnClusterY', 'turnClusterSize'], WE_LH: ['limitHud', 'limitHudX', 'limitHudY', 'limitHudSize'], WE_LC: ['limitCluster', 'limitClusterX', 'limitClusterY', 'limitClusterSize'] };
-    for (const [rail, rows] of [['arrival', ['WE', 'WE_CL']], ['turns', ['WE_TH', 'WE_TC']], ['speed', ['WE_LH', 'WE_LC']]]) {
+        WE_TC: ['turnCluster', 'turnClusterX', 'turnClusterY', 'turnClusterSize'], WE_LH: ['limitHud', 'limitHudX', 'limitHudY', 'limitHudSize'], WE_LC: ['limitCluster', 'limitClusterX', 'limitClusterY', 'limitClusterSize'],
+        WE_AH: ['alertHud', 'alertHudX', 'alertHudY', 'alertHudSize'], WE_AC: ['alertCluster', 'alertClusterX', 'alertClusterY', 'alertClusterSize'] };
+    for (const [rail, rows] of [['arrival', ['WE', 'WE_CL']], ['turns', ['WE_TH', 'WE_TC']], ['speed', ['WE_LH', 'WE_LC']], ['alerts', ['WE_AH', 'WE_AC']]]) {
         await tap('rail_' + rail); png('route-' + rail); onScreen();
         for (const row of rows) {
             const [on, kx, ky, ks] = KEYS[row];
@@ -77,7 +78,7 @@ const onScreen = () => Object.keys(targets).forEach((k) => { const t = targets[k
             await tap('UP_' + row); await tap('RIGHT_' + row); await tap('RESET_' + row);
             assert.ok(values[kx] !== x + 10 || x === x + 10, row + ': reset');
             for (let i = 0; i < 14; i++) await tap('size_' + row + '_plus');
-            assert.strictEqual(values[ks], /WE_CL|WE_TC|WE_LC/.test(row) ? 10 : 6, row + ': the HUD stops at 130 %, the cluster at 200 %');
+            assert.strictEqual(values[ks], /WE_CL|WE_TC|WE_LC|WE_AC/.test(row) ? 10 : 6, row + ': the HUD stops at 130 %, the cluster at 200 %');
             for (let i = 0; i < 14; i++) await tap('size_' + row + '_minus');
             assert.strictEqual(values[ks], 0, row);
             for (let i = 0; i < 300; i++) targets['LEFT_' + row].run();

@@ -107,9 +107,15 @@ cluster), Bier Doctor (versions, status and errors of all Bier apps as a QR code
   90: Waze's digit 9; and a sign lower down while Waze shows its top buttons) and the turn distance on 68 of 75 (the
   first digit was cut when a narrow arrow, such as straight on, lets the text start earlier: 290 m read as 390 m,
   2,8 km not at all). Straight on is a kind now, and an icon it does not know ('other') still gives the distance.
-  Still unread: the "0 m" at a roundabout and a lane card with a long road name in split screen. It also looks every
-  1.5 s instead of 4 (reading takes ~10 ms on a PC) and the app asks every 0.7 s instead of 2: a limit or turn
-  took 8 s to show and then trailed. Tests: `test/waze-eta-reader/crops.test.js` (small crops, no street names).
+  Reader 0.5.2 also reads: "0 m" at a roundabout, the card 130 px lower while Waze shows its top buttons (so does the
+  sign), a split-screen card whose first row is centred (lane row, "Go straight on"), and Waze's alert cards (speed
+  camera, average speed check, "Still there / Not there": kind camera or alert, with the distance; they cover the
+  arrival card, which is why the ETA vanished from those 8 frames). Bier Route 0.7.0 shows alerts as cards of their
+  own (HUD and cluster). Still unread: the sign mid-animation when speeding (one frame) and a card under the
+  CarPlay app switcher. It looks every 0.5 s (was 4; reading takes ~10 ms on a PC) and the app asks every 0.25 s
+  (was 2): a limit or turn took 8 s to show and then trailed. The Frames page shows the real pace in its Reader chip
+  ("every 0.6 s"): read it off the car if it is still slow. Only speed cameras have been seen as alerts; police,
+  hazard and jam cards are expected to read as kind alert with their distance. Tests: `test/waze-eta-reader/crops.test.js` (small crops, no street names).
 - Lane guidance (`readLanes`) still uses upstream's positions and is not calibrated for this car.
 
 ## Frame collector (calibrating the Waze reader)

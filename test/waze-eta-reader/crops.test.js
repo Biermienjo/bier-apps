@@ -40,3 +40,24 @@ assert.strictEqual(other.distance, '570 m');
 assert.ok(other.kind === 'other' || other.kind === 'straight', other.kind);
 assert.strictEqual(turn([], 'fullscreen'), null, 'no card, no turn');
 console.log('ok   the turn card: the whole distance, straight on, and an unknown icon still gives the distance');
+
+// 0.5.2: what the first drive's frames still missed
+const { readAlert } = require('../../projects/sound-drive/tools/waze-eta-reader/ocr');
+const alert = (names) => readAlert(frame(names), 1920, 720, templates);
+assert.deepStrictEqual(alert(['full-alert-camera-100']), { kind: 'camera', distance: '100 m' });
+assert.deepStrictEqual(alert(['full-alert-camera-490']), { kind: 'camera', distance: '490 m' }, 'a title on two lines');
+assert.deepStrictEqual(alert(['full-alert-confirm-360']), { kind: 'alert', distance: '360 m' }, 'Still there / Not there: another icon');
+assert.strictEqual(alert(['full-card-290']), null, 'a turn card is no alert');
+assert.strictEqual(alert([]), null);
+console.log('ok   Waze alerts: a speed camera and another alert, with their distance');
+
+// the card lower down while Waze shows its top buttons, and the sign with it
+assert.strictEqual(turn(['full-card-shifted-roundabout'], 'fullscreen').kind, 'roundabout');
+assert.strictEqual(turn(['full-card-shifted-roundabout'], 'fullscreen').distance, '600 m');
+assert.strictEqual(limit(['full-sign-30-shifted'], 'fullscreen'), 30);
+console.log('ok   the card and the sign lower down, with the top buttons shown');
+
+// a split-screen card that centres its first row (lane row, "Go straight on")
+assert.deepStrictEqual(turn(['split-card-centred-11'], 'dashboard'), { kind: 'straight', distance: '1.1 km' });
+assert.strictEqual(limit(['split-sign-centred'], 'dashboard'), 120);
+console.log('ok   a split-screen card with its first row centred');

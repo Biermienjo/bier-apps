@@ -52,5 +52,47 @@
   60,
   380,
   140
+ ],
+ "full-alert-camera-100": [
+  150,
+  430,
+  670,
+  290
+ ],
+ "full-alert-camera-490": [
+  150,
+  430,
+  670,
+  290
+ ],
+ "full-alert-confirm-360": [
+  150,
+  380,
+  670,
+  340
+ ],
+ "full-card-shifted-roundabout": [
+  190,
+  135,
+  620,
+  150
+ ],
+ "full-sign-30-shifted": [
+  1690,
+  150,
+  180,
+  140
+ ],
+ "split-card-centred-11": [
+  1250,
+  60,
+  380,
+  140
+ ],
+ "split-sign-centred": [
+  960,
+  20,
+  170,
+  140
  ]
 }

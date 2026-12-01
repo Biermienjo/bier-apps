@@ -46,6 +46,22 @@
       }
     },
     {
+      "id": "amn_sideview",
+      "kind": "app",
+      "path": "projects/side-view/apps/amn_sideview",
+      "mguHmi": ["ID7"],
+      "build": {
+        "python": "projects/side-view/kit/tools/build.py",
+        "args": ["{id}"],
+        "sdk": "projects/side-view/oap-sdk",
+        "output": "projects/side-view/dist/{id}@{version}.tgz",
+        "shared": [
+          "projects/side-view/LICENSE",
+          "projects/side-view/kit"
+        ]
+      }
+    },
+    {
       "id": "id7_cockpit_plus",
       "kind": "app",
       "path": "projects/cockpit-plus/apps/id7_cockpit_plus",
@@ -63,6 +79,7 @@
   ],
   "tools": [
     {"id": "waze-eta-reader", "path": "projects/sound-drive/tools/waze-eta-reader", "mguHmi": ["ID7"]},
+    {"id": "amn-sideview-cam", "path": "projects/side-view/tools/amn-sideview-cam", "mguHmi": ["ID7"]},
     {"id": "cockpit-fullview", "path": "projects/cockpit-plus/tools/cockpit-fullview", "mguHmi": ["ID7"]}
   ]
 }

@@ -1,0 +1,31 @@
+'use strict';
+/**
+ * camrect.js - where the camera is drawn on the cluster (the whole 1920 x 720 panel): a width (the height follows
+ * the camera's 8:3 shape) and a move from the default place over the middle of the map. Pure. Node 8.
+ */
+const PANEL_W = 1920, PANEL_H = 720;
+const CX = 960, CY = 300;                         // the default centre
+const MIN_W = 480, MAX_W = 1440, W_STEP = 32;     // steps of 32 keep width and height whole multiples of 4
+const DEF_W = 800;
+const MOVE = 10;                                  // px per arrow press
+
+const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const width = (w) => clamp(MIN_W + Math.round((num(w, DEF_W) - MIN_W) / W_STEP) * W_STEP, MIN_W, MAX_W);
+
+/** { x, y, w, h } on the panel, always inside it. */
+function rect(w, dx, dy) {
+    const cw = width(w), ch = cw * 3 / 8;
+    return { x: clamp(CX - cw / 2 + Math.round(num(dx, 0)), 0, PANEL_W - cw), y: clamp(CY - ch / 2 + Math.round(num(dy, 0)), 0, PANEL_H - ch), w: cw, h: ch };
+}
+/** The move after one arrow press (sx, sy: -1, 0, 1), stopped at the panel's edges so a press back moves at once. */
+function move(w, dx, dy, sx, sy) {
+    const r = rect(w, num(dx, 0) + sx * MOVE, num(dy, 0) + sy * MOVE);
+    return { dx: r.x - (CX - r.w / 2), dy: r.y - (CY - r.h / 2) };
+}
+/** A slider position 0..1 -> a width. */
+const widthAt = (f) => width(MIN_W + clamp(f, 0, 1) * (MAX_W - MIN_W));
+const fraction = (w) => (width(w) - MIN_W) / (MAX_W - MIN_W);
+const text = (r) => r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+
+module.exports = { rect, move, width, widthAt, fraction, text, DEF_W, MIN_W, MAX_W, W_STEP, MOVE, PANEL_W, PANEL_H };

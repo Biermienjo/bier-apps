@@ -14,6 +14,8 @@ rather than a list of options. Code, comments and commit messages stay in Englis
 | `projects/sound-drive/apps/waze_eta_ro` | Waze ETA iOS: arrival and maneuvers on the cluster and HUD | metil31/idrive-apps, branch mgu-romania |
 | `projects/sound-drive/tools/waze-eta-reader` | Waze CarPlay Reader: captures the CarPlay screen and reads it (`ocr.js`) | metil31/idrive-apps |
 | `projects/sound-drive/apps/scaune_calde_ro` | Seat Comfort: seat heating at a cold start | metil31/idrive-apps |
+| `projects/side-view/` | Side View (`amn_sideview`) and its camera tool `amn-sideview-cam` (C++, binary committed) | M850i-amn/idrive7-apps, see `projects/side-view/UPSTREAM.md` |
+| `test/side-view/` | Side View's logic with a stand-in camera unit and tool | ours |
 | `projects/sound-drive/kit/` | metil31's build kit for the sound-drive apps | metil31/idrive-apps |
 | `test/waze-eta-reader/` | Frames captured on the car and a test that reads them | ours |
 
@@ -41,6 +43,9 @@ rather than a list of options. Code, comments and commit messages stay in Englis
   builds the full package into `projects/cockpit-plus/dist/` (do not commit `dist/`).
 - Reader OCR: `node test/waze-eta-reader/frames.test.js` must print `ok` for every frame. Run it after any change to
   `ocr.js`. The frames are raw 1920 x 720 RGBA from the car's centre screen, gzipped.
+
+- Side View: `node test/side-view/side-view.test.js`. After a change in `tools/amn-sideview-cam/vendor/`, rebuild the
+  binary in Docker (`colima start`; the command is in that tool's README) and raise its `component.json` version.
 
 ## The car's CarPlay layouts (1280 x 480 reference coordinates in `ocr.js`)
 
@@ -75,4 +80,5 @@ Patching files on the car is for trying things out; the lasting fix goes in this
 - Waze ETA iOS: show Waze's ETA from `ProjectedModeGuiding.waypoints` when the screen cannot be read (needs that
   interface added to the app's `signals` in `app.json`; see arefahmad/idrive7-apps `apps/aref_eta` for the fields).
 - Calibrate lane guidance and the "then" layout once frames of them exist.
-- Side View (M850i-amn) works but its camera is drawn under Cockpit+'s widgets; an issue for M850i-amn was drafted.
+- Side View 0.6.0 is not tried on the car yet. Check: the camera is over Waze in FullView; how fast it appears on a
+  signal; the first signal after the car wakes (a camera unit restart should show `made afresh` in the app's log).

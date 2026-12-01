@@ -1,7 +1,7 @@
 # bier-apps
 
-Nathan's MGU Store source for a BMW with iDrive 7 (MGU/ID7): Cockpit+, Waze ETA iOS and Seat Comfort, with the
-fixes this car needs.
+Nathan's MGU Store source for a BMW with iDrive 7 (MGU/ID7): Cockpit+, Waze ETA iOS, Seat Comfort and Side View,
+with the fixes this car needs.
 
 ## Install
 
@@ -17,6 +17,11 @@ fixes this car needs.
 | **Waze CarPlay Reader** (tool) | 0.3.4 | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it |
 | **Cockpit+ FullView Companion** (tool) | 1.0.0 | Hyperionism | unchanged |
 | **Seat Comfort** | 0.1.2 | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | unchanged: front-seat heating at a cold start below a set outside temperature |
+| **Side View** | 0.6.0 | [M850i-amn/idrive7-apps](https://github.com/M850i-amn/idrive7-apps) (MIT) | Camera over Waze and Cockpit+, place and size set in the app, nothing without a signal |
+| **Side View camera** (tool) | 0.3.0 | M850i-amn, from Robert Nisipeanu's waze-on-cluster (GPL-3.0-or-later) | Draws on the whole cluster in the top layer; can be moved while it runs |
+
+Side View needs the Surround View cameras and the Cluster renderer. Remove `M850i-amn/idrive7-apps` from the Store's
+sources (or uninstall its Side View first): two copies would ask the camera unit at the same time.
 
 Cockpit+ also needs cluster-render 2.9.8 and waze-on-cluster 2.9.4 from Hyperionism's releases; they are not built
 here. Waze ETA iOS needs Waze visible on the CarPlay screen (split screen or full screen): Waze sends turns to the car

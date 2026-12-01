@@ -1,0 +1,114 @@
+{
+  "id": "amn_sideview",
+  "title": "Side View",
+  "description": "The camera on the side you signal, on the instrument cluster, over Waze and Cockpit+: left signal, the left camera; right signal, the right camera; it stays 1.5 seconds after the signal stops; no signal or hazards, nothing. Place and size are set in the app. It starts with the car and runs in the background. It reads the turn signals from the car's light module and asks the car's camera unit for that side's camera (as Drive Recorder does). Needs a car with the 360 cameras (Surround View), and the Cluster renderer and Side View camera tools from the Store. No internet. Based on Side View by M850i-amn.",
+  "version": "0.6.0",
+  "vendor": "amn",
+  "requires": {
+    "amn-sideview-cam": "0.3.0"
+  },
+  "mguAppStartType": "autostart",
+  "loggingId": "OAH1",
+  "internet": false,
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusLightStatus": "rs"
+    },
+    "de.bmw.body.Light": {
+      "_optional": "the turn signals from the light module (StatusFunctionsIndicators: left / right / hazards)",
+      "StatusFunctionsIndicators": "s",
+      "StatusFunctionsIndicators2": "s"
+    },
+    "de.bmw.infotainment.video.cameraproxy.ICAM2Proxy": {
+      "_optional": "the camera unit (Surround View): asked for the left or right camera while signalling",
+      "_methods": [
+        "clientAttach",
+        "clientDetach",
+        "changeState"
+      ],
+      "currentState": "rs",
+      "cameraProxyState": "rs",
+      "streamInfo": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Side View",
+      "buttons": [
+        [
+          "BTN_OFF",
+          "Signals off"
+        ],
+        [
+          "BTN_LEFT",
+          "Left is on"
+        ],
+        [
+          "BTN_RIGHT",
+          "Right is on"
+        ],
+        [
+          "BTN_TEST",
+          "Test camera"
+        ],
+        [
+          "BTN_NIGHT",
+          "Night look"
+        ],
+        [
+          "BTN_CAMS",
+          "Car check"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ],
+      "fullscreen": true
+    }
+  ],
+  "retiredSettings": [
+    "camera",
+    "front"
+  ],
+  "settings": [
+    {
+      "key": "cluster",
+      "label": "Camera on the cluster while signalling",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "night",
+      "label": "Night look: black and white, what the lights hit in bright white",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "hold",
+      "label": "Keep showing after the signal stops",
+      "type": "choice",
+      "default": "1500",
+      "options": [
+        [
+          "1000",
+          "1 second"
+        ],
+        [
+          "1500",
+          "1.5 seconds"
+        ],
+        [
+          "2500",
+          "2.5 seconds"
+        ],
+        [
+          "4000",
+          "4 seconds"
+        ]
+      ]
+    }
+  ]
+}

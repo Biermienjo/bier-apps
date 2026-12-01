@@ -6,7 +6,7 @@
 const PANEL_W = 1920, PANEL_H = 720;
 const CX = 960, CY = 300;                         // the default centre
 const MIN_W = 480, MAX_W = 1440, W_STEP = 32;     // steps of 32 keep width and height whole multiples of 4
-const DEF_W = 800;
+const DEF_W = 672;                                // 0.8.0: leaves Bier Cockpit's speed (to x 608) free beside the frame
 const MOVE = 10;                                  // px per arrow press
 const PAD = 14, BAR = 56;                         // the frame around the camera (camframe.js): its edge and bottom bar
 

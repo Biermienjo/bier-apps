@@ -89,6 +89,13 @@ bool MapFeeds::set_rect(const MapRect &r)
     return true;
 }
 
+void MapFeeds::set_opacity(float opacity)
+{
+    base_.opacity = opacity;
+    if (cluster_)
+        cluster_->set_opacity(opacity);
+}
+
 void MapFeeds::set_cluster(bool on)
 {
     cluster_on_ = on;

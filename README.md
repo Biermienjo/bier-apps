@@ -19,8 +19,8 @@ with the fixes this car needs.
 | **Bier Route Reader** (tool) | 0.3.5 | Waze CarPlay Reader | metil31 | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it |
 | **Bier Cockpit FullView** (tool) | 1.0.1 | Cockpit+ FullView Companion | Hyperionism | Name only |
 | **Bier Heat** | 0.2.0 | Seat Comfort | metil31 (MIT) | Front-seat heating at a cold start; the driver and the front passenger each have their own outside temperature and level |
-| **Bier View** | 0.7.0 | Side View | [M850i-amn/idrive7-apps](https://github.com/M850i-amn/idrive7-apps) (MIT) | Camera over Waze and Bier Cockpit, place and size set in the app, nothing without a signal |
-| **Bier View Camera** (tool) | 0.3.2 | Side View camera | M850i-amn, from Robert Nisipeanu's waze-on-cluster (GPL-3.0-or-later) | Draws on the whole cluster in the top layer; can be moved while it runs |
+| **Bier View** | 0.8.0 | Side View | [M850i-amn/idrive7-apps](https://github.com/M850i-amn/idrive7-apps) (MIT) | Camera over Waze and Bier Cockpit, place and size set in the app, nothing without a signal |
+| **Bier View Camera** (tool) | 0.4.0 | Side View camera | M850i-amn, from Robert Nisipeanu's waze-on-cluster (GPL-3.0-or-later) | Draws on the whole cluster in the top layer; can be moved while it runs |
 
 Bier View needs the Surround View cameras and the Cluster renderer. Remove `M850i-amn/idrive7-apps` from the Store's
 sources (or uninstall its Side View first): two copies would ask the camera unit at the same time.

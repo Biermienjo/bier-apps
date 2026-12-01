@@ -16,6 +16,8 @@ z 990, under Bier View's frame at 1000), so it is over Waze in Cockpit+'s FullVi
 `{"cmd":"rect","rect":"X,Y,W,H"}` moves and sizes it while it runs (`vendor/woc/src/main.cpp`, `map_feed.*`,
 `map_feeds.*`).
 
+0.4.0: a control command `{"cmd":"opacity","v":"0".."100"}` sets the video layer's opacity, for the app's fade.
+
 ## Whose code
 
 The program is **Robert Nisipeanu's waze-on-cluster** (`vendor/woc`, GPL-3.0-or-later, Copyright (C) 2026 Robert

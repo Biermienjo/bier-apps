@@ -174,6 +174,7 @@ void MapFeed::make_layer()
     lo_.z = 990;   /* 0.3.2: under the app's frame (alert z 1000) */
     /* the map takes the slot back from the stock map; in a host's scene
      * the scene's owner decides that */
+    lo_.opacity = cfg_.opacity;
     lo_.contend = !hosted();
     lo_.guide_hold = cfg_.guide_hold;
     lo_.yield = hosted() || cfg_.target != "hud" || !cfg_.hud_keep_shown;
@@ -320,6 +321,15 @@ bool MapFeed::set_rect(const MapRect &r)
         client_.set(layer_, lo_);
     }
     return true;
+}
+
+void MapFeed::set_opacity(float opacity)
+{
+    cfg_.opacity = opacity;
+    if (layer_) {
+        lo_.opacity = opacity;
+        client_.set(layer_, lo_);
+    }
 }
 
 void MapFeed::set_guide_hold(bool hold)

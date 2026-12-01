@@ -76,7 +76,7 @@ class CamFrame {
     constructor(o) {
         this.log = o.log; this.app = o.app; this.font = o.font || (() => null); this.load = o.load || (() => loadClient({}));
         this.cr = null; this.ready = false; this.refs = null; this.key = ''; this.barSide = null;
-        this.side = null; this.rect = null; this.failedAt = 0;
+        this.side = null; this.rect = null; this.failedAt = 0; this.alpha = 1;
     }
     /** r: the camera's { x, y, w, h }. Connects and sends the strips ahead, hidden, so a show is instant. */
     place(r) {
@@ -90,6 +90,12 @@ class CamFrame {
         this.side = side;
         if (!this.cr) this._connect();
         this._apply();
+    }
+    /** 0..100, with the camera's fade. */
+    opacity(a) {
+        this.alpha = a / 100;
+        if (!this.cr || !this.ready || !this.refs || !this.side) return;
+        try { Object.keys(this.refs).forEach((k) => this.cr.set(this.refs[k], { opacity: this.alpha })); } catch (e) { this.log.warn('frame: ' + e.message); }
     }
     _connect() {
         if (this.failedAt && Date.now() - this.failedAt < RETRY_MS) return;
@@ -115,7 +121,7 @@ class CamFrame {
                 this.cr.pixels(this.refs.bottom, null, crop(draw(r, side, this.font()), strips(r).bottom));
                 this.barSide = side;
             }
-            Object.keys(this.refs).forEach((k) => this.cr.set(this.refs[k], { visible: !!side }));
+            Object.keys(this.refs).forEach((k) => this.cr.set(this.refs[k], { visible: !!side, opacity: this.alpha }));
         } catch (e) { this.log.warn('frame: ' + e.message); }
     }
     _make(r, key) {

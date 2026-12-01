@@ -37,6 +37,9 @@ const CONFIRM_MS = 2000, ASK_TRIES = 2, RECLAIM_MS = 10000;
 const RESTART_MS = 1000;
 // 0.6.3: a layer the renderer refused is not asked again by the tool: off and on again after this
 const REFUSED_RETRY_MS = 400;
+// 0.8.0: the camera and its frame fade in and out together (opacity 0-100). In: from the moment the tool says the
+// picture shows, or after SHOW_ANYWAY_MS so it can never stay invisible. Out: then the cluster off.
+const FADE_STEP_MS = 40, FADE_IN_STEPS = 5, FADE_OUT_STEPS = 4, SHOW_ANYWAY_MS = 600;
 // 0.5.4: the cluster shows the stream only while the unit shows a view we asked for: its own mosaic (after it restarts
 // when the car is switched on) was the 2 s of flicker at start. A view change is confirmed in ~0.1 s; the picture
 // goes off only after MISMATCH_MS of something else, so a normal switch never blanks.
@@ -70,6 +73,8 @@ class Camera {
         // 0.6.3: the HUD's Waze map out of the way while the camera shows (two videos at most on the displays)
         this.pauseHud = o.pauseHud || (() => true); this.retry = null;
         this.onPicture = o.onPicture || (() => {}); this.picture = null;   // 0.7.0: the frame goes with the picture
+        this.onAlpha = o.onAlpha || (() => {}); this.alpha = 0; this.aim = null; this.fadeTimer = null; this.anyway = null;
+        this.side = null;                                             // the side last put on the cluster
         this.hud = new HudPause({ log: o.log, onChange: () => this._cluster() });
     }
 
@@ -190,19 +195,61 @@ class Camera {
             if (this.mismatchAt && now - this.mismatchAt > MISMATCH_MS) on = false;
             if (this.mismatchAt && this.clusterOn !== '1' ) on = false;     // never switched on before the unit shows ours
         }
-        const v = on ? '1' : '0';
-        if (v !== this.clusterOn && this._send({ cmd: 'cluster', on: v })) {
-            this.clusterOn = v;
-            this.heard = false;                              // a status from before is of the layer before
+        if (on) {
+            this.side = this.want;
+            if (this.clusterOn !== '1') {
+                this._fadeStop(); this._setAlpha(0);          // invisible until its fade in
+                if (this._send({ cmd: 'cluster', on: '1' })) {
+                    this.clusterOn = '1';
+                    this.heard = false;                       // a status from before is of the layer before
+                    this.anyway = setTimeout(() => { this.anyway = null; if (this.clusterOn === '1' && this.want) this._fade(100); }, SHOW_ANYWAY_MS);
+                }
+            } else if (this.aim === 0) this._fade(100);       // wanted again while fading out
+        } else if (this.clusterOn !== '0') {
+            // a signal gone fades out; anything else (BMW's own camera screen, another view, the first word) cuts
+            if (this.clusterOn === '1' && !this.want && this.alpha > 0 && !this.parking()) { if (this.aim !== 0) this._fade(0); }
+            else this._off();
         }
         this._picture();
     }
+    _off() {
+        this._fadeStop();
+        if (this._send({ cmd: 'cluster', on: '0' })) this.clusterOn = '0';
+        this._picture();
+    }
+    _setAlpha(a) {
+        this.alpha = a;
+        this._send({ cmd: 'opacity', v: String(a) });
+        try { this.onAlpha(a); } catch (e) { this.log.warn('camera: fade ' + errText(e)); }
+    }
+    _fadeStop() {
+        if (this.fadeTimer) { clearInterval(this.fadeTimer); this.fadeTimer = null; }
+        if (this.anyway) { clearTimeout(this.anyway); this.anyway = null; }
+        this.aim = null;
+    }
+    /** To opacity 100 or 0 from where it is; at 0 the cluster goes off. */
+    _fade(to) {
+        if (this.aim === to || (this.aim === null && this.alpha === to)) return;
+        this._fadeStop();
+        this.aim = to;
+        const step = (to ? 1 : -1) * Math.ceil(100 / (to ? FADE_IN_STEPS : FADE_OUT_STEPS));
+        const tick = () => {
+            const a = Math.max(0, Math.min(100, this.alpha + step));
+            this._setAlpha(a);
+            if (a !== to) return;
+            this._fadeStop();
+            if (!to) this._off();
+        };
+        this.fadeTimer = setInterval(tick, FADE_STEP_MS);
+        tick();
+    }
     /** 'left' | 'right' while that camera's picture is on the cluster, else null; told on change. */
     _picture() {
-        const p = this.clusterOn === '1' && this.sockUp && this.heard && this.tool && this.tool.state === 'showing' ? this.want : null;
+        const p = this.clusterOn === '1' && this.sockUp && this.heard && this.tool && this.tool.state === 'showing' ? this.want || this.side : null;
         if (p === this.picture) return;
         this.picture = p;
         try { this.onPicture(p); } catch (e) { this.log.warn('camera: picture ' + errText(e)); }
+        if (p && this.want && this.aim !== 100 && this.alpha < 100) this._fade(100);
     }
     /** The unit shows the view last asked (currentState: DR_ACTIVE and its perspective). */
     _confirmed() {
@@ -272,7 +319,7 @@ class Camera {
         }), Promise.resolve());
     }
     release() {
-        this._send({ cmd: 'cluster', on: '0' });
+        this._off();
         if (this.cookie === null || !this.px) return Promise.resolve();
         const c = this.cookie;
         this.cookie = null; this.asked = undefined;
@@ -312,7 +359,7 @@ class Camera {
             if (this.sock !== s) return;
             if (this.sockUp || !this.sockErr) this.log.info('camera tool: ' + why);
             this.sock = null; this.sockUp = false; this.sockErr = why; this.tool = null;
-            this.clusterOn = null; this._picture();
+            this._fadeStop(); this.clusterOn = null; this._picture();
         };
         s.on('error', (e) => gone(e.code === 'ENOENT' ? 'not installed' : e.code === 'ECONNREFUSED' ? 'not running' : errText(e)));
         s.on('close', () => gone(this.sockErr || 'closed'));
@@ -391,7 +438,7 @@ class Camera {
     close(ms) {
         if (this.timer) { clearInterval(this.timer); this.timer = null; }
         if (this.retry) { clearTimeout(this.retry); this.retry = null; }
-        this._send({ cmd: 'cluster', on: '0' });
+        this._off();
         const hudBack = this.hud.close();
         let p = Promise.resolve();
         if (this.cookie !== null && this.px && this.asked) {

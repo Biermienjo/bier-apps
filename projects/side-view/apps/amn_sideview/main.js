@@ -41,7 +41,7 @@ const G = require('./kit/gauges');
 const fonts = require('./kit/fonts');
 const pack = require('./kit/pack');
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const W = 1600, H = 520;
 const LIGHT = ['de.bmw.infotainment.vehicle.Vehicle2', '1', 'statusLightStatus'];
 const BODY_LIGHT = ['de.bmw.body.Light', '1', ['StatusFunctionsIndicators', 'StatusFunctionsIndicators2']];
@@ -142,12 +142,13 @@ mgu.run({
             const holdMs = () => Number(settings.get('hold')) || 1500;
             const camOn = () => settings.get('cluster') !== false;
             const place = () => camrect.rect(settings.get('camW'), settings.get('camX'), settings.get('camY'));
+            // 0.7.0: the Bier frame around the picture
+            const frame = new CamFrame({ log: log, app: 'amn_sideview', font: () => B });
             const cam = new Camera({ ctx: ctx, log: log, enabled: camOn, night: () => settings.get('night') === true,
                 pauseHud: () => settings.get('pauseHud') !== false,
                 onPicture: (side) => frame.show(settings.get('frame') !== false ? side : null),
+                onAlpha: (a) => frame.opacity(a),
                 rect: () => camrect.text(place()), cookieFile: path.join(ctx.dataDir || __dirname, 'camera-cookie') });
-            // 0.7.0: the Bier frame around the picture
-            const frame = new CamFrame({ log: log, app: 'amn_sideview', font: () => B });
             cam.start();
             let lastSide = null;
             const update = guard('update', () => {

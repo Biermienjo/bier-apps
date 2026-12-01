@@ -31,9 +31,9 @@ const ok = (name) => console.log('ok  ' + name);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // the camera's place
-assert.strictEqual(camrect.text(camrect.rect(undefined, undefined, undefined)), '560,150,800,300');
+assert.strictEqual(camrect.text(camrect.rect(undefined, undefined, undefined)), '624,174,672,252');
 const conf = fs.readFileSync(path.join(APP, '../../tools/amn-sideview-cam/amn-sideview-cam.conf'), 'utf8');
-assert.ok(/^map_rect = 560,150,800,300$/m.test(conf) && /^target = panel$/m.test(conf));
+assert.ok(/^map_rect = 624,174,672,252$/m.test(conf) && /^target = panel$/m.test(conf));
 assert.strictEqual(camrect.rect(800, 10, -10).x, 570);
 assert.strictEqual(camrect.rect(800, 10, -10).y, 140);
 for (const w of [0, 481, 799, 1440, 99999]) {
@@ -91,7 +91,7 @@ ok('signals: the side, 1.5 s hold, hazards nothing');
     ok('left: view 3 asked, picture on as soon as the unit confirms');
 
     cam.set(null);
-    await sleep(30);
+    await sleep(300);                                      // the fade out first
     assert.strictEqual(lastCluster(), '0');
     unit('DR_STANDBY', 3);
     await sleep(700);
@@ -169,7 +169,7 @@ async function hudTests(ctx) {
     ok('signal: the HUD map off, then the camera on');
 
     events.length = 0;
-    cam.set(null); await sleep(60);
+    cam.set(null); await sleep(300);
     assert.deepStrictEqual(events, ['cluster 0']);
     await sleep(RESTORE_MS + 200);
     assert.deepStrictEqual(since(), ['hud 1']);
@@ -239,14 +239,58 @@ async function hudTests(ctx) {
     unit('DR_STANDBY', 3); cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(100);
     assert.deepStrictEqual(pictures, []);
     tool.write(JSON.stringify({ ev: 'status', state: 'showing' }) + '\n'); await sleep(60);
-    cam.set(null); await sleep(30);
+    cam.set(null); await sleep(300);
     assert.deepStrictEqual(pictures, ['left', null]);
     cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(60);
     assert.deepStrictEqual(pictures, ['left', null], 'an old "showing" does not bring the frame back');
     ok('frame: with the picture, gone with it');
     await cam.close(500);
+    await fadeTests(ctx2, () => handlers, unit, () => tool, process.env.SIDEVIEW_CAM_SOCK, cams);
     cams.close(); woc.close();
     frameTests();
+}
+
+/* The fade: invisible before the picture, up once the tool shows it, down before the cluster goes off. */
+async function fadeTests(ctx2, handlersNow, unit, toolNow, sock, server) {
+    const log = [];
+    server.removeAllListeners('connection');
+    let tool = null;
+    server.on('connection', (s) => {
+        tool = s;
+        s.on('data', (d) => String(d).split('\n').filter(Boolean).forEach((l) => {
+            const m = JSON.parse(l);
+            if (m.cmd === 'cluster') log.push('cluster ' + m.on);
+            if (m.cmd === 'opacity') log.push(+m.v);
+        }));
+    });
+    const alphas = [];
+    const cam = new Camera({ ctx: ctx2, log: { info() {}, warn() {} }, pauseHud: () => false, onAlpha: (a) => alphas.push(a) });
+    cam.start(); await sleep(700); handlersNow().cameraProxyState('CAMERA_READY'); await sleep(600);
+    const status = (state) => tool.write(JSON.stringify({ ev: 'status', state }) + '\n');
+    unit('DR_STANDBY', 3); log.length = 0; alphas.length = 0;
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(80);
+    assert.deepStrictEqual(log.filter((x) => x !== 'cluster 0'), [0, 'cluster 1'], 'invisible when it goes on');
+    log.length = 0; status('showing'); await sleep(350);
+    assert.deepStrictEqual(log, [20, 40, 60, 80, 100]);
+    ok('fade in: from the moment the picture shows');
+
+    log.length = 0; cam.set(null); await sleep(60);
+    assert.ok(log.length && log.indexOf('cluster 0') < 0, 'still on while fading');
+    await sleep(300);
+    assert.deepStrictEqual(log, [75, 50, 25, 0, 'cluster 0']);
+    assert.strictEqual(alphas[alphas.length - 1], 0);
+    ok('fade out: down, then the cluster off');
+
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(60); status('showing'); await sleep(350);
+    log.length = 0; cam.set(null); await sleep(50); cam.set('left'); await sleep(400);
+    assert.ok(log.indexOf('cluster 0') < 0 && log[log.length - 1] === 100, JSON.stringify(log));
+    ok('blinking again while fading out: up again, never off');
+
+    cam.set(null); await sleep(350); log.length = 0;
+    cam.set('left'); await sleep(60); unit('DR_ACTIVE', 3); await sleep(1100);
+    assert.strictEqual(log[log.length - 1], 100, JSON.stringify(log));
+    ok('no word from the tool: visible after 0.6 s anyway');
+    await cam.close(500);
 }
 
 function frameTests() {

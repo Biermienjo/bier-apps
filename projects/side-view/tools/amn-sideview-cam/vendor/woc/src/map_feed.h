@@ -73,6 +73,7 @@ struct FeedConfig {
     std::string target = "map";
     cr::VideoOptions video;   /* w and h are the decoded frame's */
     MapRect rect;             /* where in the target; unset: the map area */
+    float opacity = 1.0f;     /* the layer's (amn-sideview-cam: the app fades it) */
     bool guide_hold = true;   /* the layer's guide_hold: BMW's turn box hidden while the map shows */
     /* On the HUD: the map's width in percent of the HUD's (its height follows
      * the picture's shape, at most the HUD's), centred. 0: the kit's fitted
@@ -154,6 +155,8 @@ public:
     /* Where in its target the cluster's layer is drawn from now on
      * (amn-sideview-cam). False for a rect outside the target. */
     bool set_rect(const MapRect &r);
+    /* The layer's opacity from now on (amn-sideview-cam). */
+    void set_opacity(float opacity);
     /* The layer's guide_hold from now on. */
     void set_guide_hold(bool hold);
     const std::string &target() const { return cfg_.target; }

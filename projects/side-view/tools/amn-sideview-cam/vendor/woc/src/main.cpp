@@ -129,6 +129,11 @@ public:
                 log_warn("rect: %s cannot be used", msg.at("rect").c_str());
             else
                 log_info("rect: the camera at %u,%u, %ux%u", r.x, r.y, r.w, r.h);
+        } else if (cmd == "opacity" && msg.count("v")) {
+            /* amn-sideview-cam: the app fades the camera in and out, "v" 0-100 */
+            const long v = std::strtol(msg.at("v").c_str(), nullptr, 10);
+            if (v >= 0 && v <= 100)
+                feeds_->set_opacity((float)v / 100.0f);
         } else if (cmd == "cluster" && on != msg.end() && (on->second == "0" || on->second == "1")) {
             feeds_->set_cluster(on->second == "1");
         } else if (cmd == "hud" && (on != msg.end() || pct != msg.end() || hx != msg.end() || hy != msg.end() ||

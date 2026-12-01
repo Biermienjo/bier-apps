@@ -55,6 +55,9 @@ public:
     /* Where in its target the cluster's layer is drawn, kept for a feed made
      * later (amn-sideview-cam). */
     bool set_rect(const MapRect &r);
+    /* The cluster's layer's opacity, kept for a feed made later
+     * (amn-sideview-cam). */
+    void set_opacity(float opacity);
     /* The cluster and the HUD on or off, each at once. */
     void set_cluster(bool on);
     void set_hud(bool on);

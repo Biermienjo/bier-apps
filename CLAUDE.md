@@ -127,3 +127,10 @@ Patching files on the car is for trying things out; the lasting fix goes in this
 - Waze ETA iOS: show Waze's ETA from `ProjectedModeGuiding.waypoints` when the screen cannot be read (needs that
   interface added to the app's `signals` in `app.json`; see arefahmad/idrive7-apps `apps/aref_eta` for the fields).
 - Calibrate lane guidance and the "then" layout once frames of them exist.
+- [ ] **Wanted by Nathan (1 Dec 2026), Bier Route, on HUD and cluster.** All need frames from the car first.
+  - Waze alerts (police, accident, jam, hazard) with their distance. Nothing reads them yet.
+  - Speed limit with a warning above it. `readSpeedLimit` (reader command `limit`) looks for a red rim and upstream's
+    positions (this car's sign has a purple rim); Bier Route does not ask for it or draw it yet.
+  - Lane guidance: `readLanes` and `drawLanes` exist (fullscreen layout only), not calibrated for this car.
+  - Arrival time from `ProjectedModeGuiding.waypoints` when the screen cannot be read (the item above).
+

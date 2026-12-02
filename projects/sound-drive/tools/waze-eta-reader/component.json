@@ -1,7 +1,7 @@
 {
   "id": "waze-eta-reader",
   "kind": "tool",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "title": "Bier Route Reader",
   "description": "Local reader for Waze ETA and maneuvers on iOS CarPlay.",
   "mguHmi": ["ID7"],

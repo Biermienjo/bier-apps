@@ -342,3 +342,17 @@ Test: `node test/cockpit/bier-cluster.test.js`.
   cap was only `buildSpeedGlyphAtlas`'s own clamp (Cockpit's FullView digits): the service takes an atlas up to
   2048 x 2048 and a line up to 2048 px. Refused (`refused` for its font or text ref): the pixel `bc_num` again.
   Not tried on the car.
+
+### Reader 0.5.6 / Route 0.7.7: arrival and turn about one time in ten (car, 2 Dec 2026)
+Causes found in `reader.js` (`state()`), with Bier Route and Bier Cluster both asking:
+- Bier Route sends `eta` (arrival only) when none of its turn cards is on; that set the shared `maneuvers` flag off and
+  cleared the turn, while Bier Cluster's `start` set it on again every 400 ms: a turn never got its two agreeing frames.
+  Now turns have their own lease (`ends.maneuvers`, only `start` takes it).
+- Bier Route's `stop` (its parts hidden or the car not ready for it) wiped the arrival and turn Bier Cluster was reading.
+  Now `bier` is Bier Cluster's own lease for everything (arrival, turns, limit, alerts) and `stop` leaves it.
+- With no CarPlay screen event since the reader started (the event only comes on a change) it stopped looking 45 s
+  after the first request (`bootstrap`). Now an unknown screen is looked at; only BMW's own screen in front stops it.
+- One frame without the arrival card threw the candidate away, so frames alternating with a bubble or alert never
+  confirmed; now the next good frame within the lease confirms. A frame without the arrival card keeps the last
+  layout for 15 s (`LAYOUT_KEEP`), and with none known the turn card is looked for in both layouts.
+Test: `node test/waze-eta-reader/two-apps.test.js` (fails on 0.5.5). Not tried on the car.

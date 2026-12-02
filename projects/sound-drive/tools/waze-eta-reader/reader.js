@@ -18,7 +18,7 @@ const LEASE = 12000;
 const LIMIT_KEEP = 5000;
 const ALERT_KEEP = 2500;      // 0.5.2: a Waze alert card (speed camera ...) with its distance
 const TURN_MISSES = 4;        // frames in a row without the turn card before it goes
-const START_WINDOW = 45000;
+const LAYOUT_KEEP = 15000;    // 0.5.6: a frame without the arrival card still has the layout of the last one that had it
 const FRAME = '/run/waze-eta-reader/frame.rgb';
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const SIZES = [[1920, 720], [1280, 480], [1440, 540], [960, 360]];
@@ -35,9 +35,12 @@ function sameTrip(previous, current) {
         (previous.distance === current.distance || Math.abs(metres(previous.distance) - metres(current.distance)) <= 300);
 }
 
+// 0.5.6: two apps ask at once (Bier Route and Bier Cockpit's Bier Cluster). Each has its own lease now: Bier Route's
+// 'eta' (arrival only) no longer takes the turns away from Bier Cluster, and its 'stop' no longer wipes what Bier Cluster
+// reads. 'bier' is Bier Cluster's one lease for everything (arrival, turns, limit, alerts).
 function state(now) {
-    const ends = { navigation: 0, limit: 0, collect: 0, alert: 0 };
-    let front = null, bootstrap = 0, generation = 0, guidance = false, maneuvers = false;
+    const ends = { navigation: 0, maneuvers: 0, limit: 0, collect: 0, alert: 0, bier: 0 };
+    let front = null, generation = 0, guidance = false;
     let last = null, candidate = null, code = 'idle';
     let lastTurn = null, candidateTurn = null, turnMisses = 0;
     let candidateLanes = '';
@@ -46,26 +49,25 @@ function state(now) {
     const clearAlert = () => { lastAlert = candidateAlert = null; };
     let lastLimit = null, candidateLimit = null;
     const clearLimit = () => { lastLimit = candidateLimit = null; };
-    const leased = (channel) => now() < ends[channel];
+    const leased = (channel) => now() < ends[channel] || (channel !== 'collect' && now() < ends.bier);
     const active = () => leased('navigation') || leased('limit') || leased('collect') || leased('alert');
-    const canCapture = () => front === true || (front === null && (guidance || now() < bootstrap));
+    // 0.5.6: an unknown screen (no CarPlay screen event since the reader started: the event only comes on a change)
+    // is looked at; before, it stopped after 45 s, so a reader started with CarPlay already showing read nothing more
+    const canCapture = () => front !== false;
     return {
         start(channel = 'navigation', turns = true) {
             if (!active()) {
-                bootstrap = now() + START_WINDOW;
                 generation++; last = null; candidate = null; code = 'waiting';
                 clearTurn(); clearLimit(); clearAlert();
             }
             if (channel === 'limit' && !leased('limit')) clearLimit();
             if (channel === 'alert' && !leased('alert')) clearAlert();
-            if (channel === 'navigation') {
-                if (maneuvers && !turns) clearTurn();
-                maneuvers = turns;
-            }
             ends[channel] = now() + LEASE;
+            if (channel === 'navigation' && turns) ends.maneuvers = now() + LEASE;
         },
         stop() {
-            ends.navigation = 0;
+            ends.navigation = 0; ends.maneuvers = 0;
+            if (leased('navigation')) return;          // Bier Cluster still reads: keep what it reads
             last = candidate = null;
             clearTurn();
             if (!active()) { generation++; code = 'idle'; clearLimit(); clearAlert(); }
@@ -85,7 +87,7 @@ function state(now) {
         wantsAlert: () => leased('alert'),
         wantsCollect: () => leased('collect'),
         wantsLimit: () => leased('limit'),
-        wantsManeuvers: () => leased('navigation') && maneuvers,
+        wantsManeuvers: () => leased('maneuvers'),
         result(token, value, reason, turn, limit, capturedAt = now(), alert = null) {
             if (!active() || !canCapture() || token !== generation) return;
             // 0.5.2: an alert card (speed camera ...) and its distance; two frames of the same kind, then it follows
@@ -109,6 +111,7 @@ function state(now) {
             if (!leased('navigation')) return;
             // 0.5.2: a turn is read without the arrival card too (an alert card covers it), and a card missed for a
             // frame or two (a bubble over it) does not take the turn away: it takes TURN_MISSES frames in a row
+            const maneuvers = leased('maneuvers');
             if (!maneuvers || !turn) {
                 if (!maneuvers || ++turnMisses >= TURN_MISSES) clearTurn();
                 else if (lastTurn && lastTurn.kind === 'lanes') lastTurn = null;
@@ -128,7 +131,9 @@ function state(now) {
                 candidateLanes = laneKey;
             }
             code = value ? 'confirming' : reason;
-            if (!value) { candidate = null; return; }
+            // 0.5.6: a frame without the arrival card (a bubble, an alert card, the card mid-change) no longer throws
+            // the candidate away: the next good frame within the lease still confirms it
+            if (!value) return;
             const key = [value.arrival, value.duration, value.distance].join('|');
             if (candidate && capturedAt >= candidate.at && capturedAt - candidate.at <= LEASE && sameTrip(candidate.eta, value)) {
                 last = { key, arrival: value.arrival, duration: value.duration, distance: value.distance,
@@ -145,7 +150,7 @@ function state(now) {
                 eta: leased('navigation') && age >= 0 && age < KEEP ? last : null,
                 limit: leased('limit') && canCapture() && limitAge >= 0 && limitAge < LIMIT_KEEP ? lastLimit : null,
                 alert: leased('alert') && canCapture() && lastAlert && now() - lastAlert.at >= 0 && now() - lastAlert.at < ALERT_KEEP ? lastAlert : null,
-                turn: leased('navigation') && maneuvers && canCapture() && lastTurn && now() - lastTurn.at < TURN_KEEP ? lastTurn : null };
+                turn: leased('navigation') && leased('maneuvers') && canCapture() && lastTurn && now() - lastTurn.at < TURN_KEEP ? lastTurn : null };
         },
     };
 }
@@ -164,6 +169,7 @@ function run() {
         eventGroups: { fields: { '32770': [2] }, events: { '32773': [5] } },
     };
     let gateStatus = 'initializing', gate, gateEpoch = 0, guidanceDue = 0, bierUntil = 0;
+    let knownLayout = null, knownLayoutAt = 0;
     function guidance(value) {
         probe.setGuidance(value && typeof value === 'object' ? value.projectedGuidanceActive : value);
         scheduleCapture();
@@ -271,8 +277,10 @@ function run() {
                 const alert = probe.wantsAlert() ? readAlert(frame, dims[0], dims[1], templates) : null;
                 let limit = null;
                 const dock = probe.wantsLimit() && hasWazeDock(frame, dims[0], dims[1]);
-                const layout = eta ? eta.layout : alert ? 'fullscreen' :
+                let layout = eta ? eta.layout : alert ? 'fullscreen' :
                     ((dock || probe.wantsManeuvers()) && readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null);
+                if (layout) { knownLayout = layout; knownLayoutAt = capturedAt; }
+                else if (knownLayout && capturedAt - knownLayoutAt < LAYOUT_KEEP) layout = knownLayout;
                 if (dock && layout && (!eta || / (m|km)$/.test(eta.distance))) limit = readSpeedLimit(frame, dims[0], dims[1], templates, layout);
                 // 0.5.4: with no route (no arrival card, no alert) the layout is unknown, but the sign is still on the map:
                 // try the sign's place in both layouts (the ring and the digits must both fit, so a wrong guess reads nothing)
@@ -280,7 +288,9 @@ function run() {
                     limit = readSpeedLimit(frame, dims[0], dims[1], templates, 'dashboard') ||
                         readSpeedLimit(frame, dims[0], dims[1], templates, 'fullscreen');
                 }
-                const turn = layout && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, layout) : null;
+                // 0.5.6: no layout known at all: the turn card is looked for in both (each card has its own place and shape)
+                const turn = !probe.wantsManeuvers() ? null : layout ? readTurn(frame, dims[0], dims[1], templates, layout) :
+                    (readTurn(frame, dims[0], dims[1], templates, 'dashboard') || readTurn(frame, dims[0], dims[1], templates, 'fullscreen'));
                 captureFailures = 0;
                 rate.noted(capturedAt, Date.now() - capturedAt, Date.now() - readStart);
                 if (dims[0] === 1920 && dims[1] === 720) {
@@ -314,7 +324,11 @@ function run() {
             else if (command === 'stop') probe.stop();
             else if (command === 'limit') probe.start('limit');
             else if (command === 'alert') probe.start('alert');
-            else if (command === 'bier') bierUntil = Date.now() + 6000;      // 0.5.4: Bier Cluster is drawing the cluster
+            else if (command === 'bier') {      // 0.5.4: Bier Cluster is drawing the cluster; 0.5.6: and reads all of it
+                if (!probe.snapshot().active) captureDetail = '';
+                bierUntil = Date.now() + 6000;
+                probe.start('bier');
+            }
             else if (command === 'collect') probe.start('collect');
             else if (command === 'cstop') probe.stopCollect();
             else if (command === 'cclear') collector.clear();
@@ -324,7 +338,7 @@ function run() {
             if (command[0] === 'c') { socket.end(JSON.stringify({ frames: collector.status() }) + '\n'); }
             else socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail,
                 pace: { everyMs: rate.every, grabMs: rate.grab, readMs: rate.read }, unknown: unknowns.status().count, bier: Date.now() < bierUntil })) + '\n');
-            if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect' || command === 'alert') refreshGuidance();
+            if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect' || command === 'alert' || command === 'bier') refreshGuidance();
             scheduleCapture();
         });
     });

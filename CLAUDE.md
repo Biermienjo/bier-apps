@@ -371,3 +371,24 @@ Test: `node test/waze-eta-reader/two-apps.test.js` (fails on 0.5.5). Not tried o
 - Rings: a new animation at most every 0.7 glide, starting where the ring was 25 ms ago (the renderer starts it when
   the message arrives), so it does not step forward.
 - Bier Cockpit `requires` the reader 0.5.7 now (it needs the `bier` lease).
+
+## Bier Cluster "Platinum" (Bier Cockpit 0.16.0, not tried on the car)
+Nathan did not like Aurora after all (its colours, the rings, the layout) and chose "Luxe / klassiek", silver
+("Platinum", out of Cognac / Champagne / Platinum mock-ups), with the map as small as before. Aurora's code is gone;
+the setting (`mapHostMode` = `bier_cluster`) and the `bc*` settings stay (only their labels changed).
+- Layout (panel px): speed dial left (centre 335,352), right dial (1578,356), both radius 262, scale 240 degrees from
+  lower left (`DIAL`). Map window as before (650,120 640 x 380, hosted 14 px larger). Bar above it (turn left, arrival
+  right; hidden with neither), music card under it (650,514 640 x 136, cover scaled from 176 px by `blitCover`). Left dial:
+  0-240 km/h, the speed large in the middle, oil and water, Waze's limit sign. Right dial: 0-7 x1000 rpm with a red zone
+  from `bcRedline` while the engine runs, else Power % (CHG zone = the first 20 % of the sweep, 0-100 % of `bcMaxKw`),
+  with gear (D4 / S3 / P) or eDRIVE / CHARGE and the value, and bars for petrol range (of 650 km) and battery.
+- Layers (all klass overlay): `bc_bg` half size (bezel, faces, map rim, the hole), `bc_faceL` / `bc_faceR` 540 x 540 full
+  size (ticks, numbers; the right one redrawn on a mode or redline change), `bc_infoL`, `bc_infoR`, `bc_top`, `bc_music`,
+  `bc_alert`, `bc_num` only as the fallback of the GPU number. About 9.6 MB of pixel memory.
+- Needles: two 24 x 250 image layers drawn once, turned by cluster-render about the dial centre (`px`, `py` = the
+  centre, `rotate` from 240 to 480 degrees), each reading a 140 ms `animate` of `rotate` (`GlideAnimator`, the same
+  pacing as 0.15.7's rings). Refused or a layer in state error: dropped, and the needle is drawn on the faces as pixels
+  (`_bcFace` keeps a copy of the bare face; at most 10 times a second).
+- Speed number: GPU text as in 0.15.6, now the 'light' font at 150 px.
+- Off-car pictures: `test/cockpit/bier-cluster.test.js` checks the geometry; to look, composite the layers to a PNG as
+  that test's renderer section does.

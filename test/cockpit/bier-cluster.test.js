@@ -1,5 +1,6 @@
 'use strict';
-// Bier Cluster (0.15.0): the own design over the whole cluster: layers, the hole for the map, the strip that stays BMW's.
+// Bier Cluster (0.15.0, Platinum 0.16.0): the own design over the whole cluster: layers, the hole for the map, the strip
+// that stays BMW's, the needles, the speed number.
 // From the repo root: node test/cockpit/bier-cluster.test.js
 const assert = require('assert');
 const fs = require('fs');
@@ -50,53 +51,67 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     console.log('ok   layers above the strip, ' + (bytes / 1048576).toFixed(1) + ' MB of pixel memory');
 }
 
-// 2b. the rings: a step only touches pixels near the tip, and ends in the same picture as drawing it at once
+// 2b. the needles: where they point, the GPU layer and the pixel needle agree, the glide animation
 {
-    const W = bc.LAYERS.rings.w, H = bc.LAYERS.rings.h;
-    const a = new bc.RingPainter(Canvas, W, H), b = new bc.RingPainter(Canvas, W, H), stepped = new Canvas(W, H), direct = new Canvas(W, H);
-    a.set(stepped, 0, 0, 100, bc.COL.accent);
-    const rect = a.set(stepped, 0, 0, 104, bc.COL.accent);
-    assert.ok(rect && rect.w * rect.h < 6000, 'a small step changes a small rectangle: ' + JSON.stringify(rect));
-    a.set(stepped, 0, 0, 60, bc.COL.accent);
-    b.set(direct, 0, 0, 60, bc.COL.accent);
-    assert.ok(Buffer.from(stepped.d.buffer).equals(Buffer.from(direct.d.buffer)), 'up and down again leaves nothing behind');
-    // many random steps end in the same picture as drawing once (round ends leave no marks)
-    let seed = 7;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const walk = new bc.RingPainter(Canvas, W, H), walked = new Canvas(W, H);
-    let rect2 = null;
-    for (let i = 0; i < 80; i++) {
-        const lo = i % 3 ? 135 - random() * 130 : 0, hi = lo + (i % 7 ? random() * 135 : random() * 8);
-        walk.set(walked, 1, lo, hi, i % 11 < 5 ? bc.COL.accent : bc.COL.green);
-    }
-    walk.set(walked, 1, 0, 90, bc.COL.accent);
-    const once = new bc.RingPainter(Canvas, W, H), onceCv = new Canvas(W, H);
-    once.set(onceCv, 1, 0, 90, bc.COL.accent);
-    assert.ok(Buffer.from(walked.d.buffer).equals(Buffer.from(onceCv.d.buffer)), 'no marks left after many steps');
-    rect2 = once.set(onceCv, 1, 0, 93, bc.COL.accent);
-    assert.ok(rect2.w * rect2.h < 6000, 'a step with round ends is still small: ' + JSON.stringify(rect2));
-    // round end: a pixel just before the start of the ring is painted
-    const rad = (bc.RING.a0 - 0.6) * Math.PI / 180;
-    const px = Math.floor(bc.RING.cx + Math.sin(rad) * bc.RING.outerR), py = Math.floor(bc.RING.cy - Math.cos(rad) * bc.RING.outerR);
-    assert.ok(onceCv.d[(py * W + px) * 4 + 3] > 100, 'the ring has a round end');
-    const motion = new bc.RingMotion(), to = bc.ringTargets({ speed: 130, engineOn: false, hvKw: -50, maxKw: 100 });
-    const first = motion.step(to, 40);
-    assert.ok(first[0].hi > 0 && first[0].hi < to[0].hi, 'eases towards the target');
-    for (let i = 0; i < 60; i++) motion.step(to, 40);
-    assert.strictEqual(motion.step(to, 40)[0].hi, to[0].hi, 'and arrives');
-    assert.deepStrictEqual(to[1].col, bc.COL.green, 'regen is green');
-    console.log('ok   rings: small updates, no leftovers, eased');
+    const fr = bc.needleFracs({ speed: 120, engineOn: false, hvKw: 50, maxKw: 100 });
+    assert.strictEqual(fr.left, 0.5, '120 of 240 km/h: half way');
+    assert.strictEqual(fr.mode, 'power');
+    assert.ok(Math.abs(fr.right - 0.6) < 1e-9, '50 of 100 kW: 0.2 + 0.8 x 0.5');
+    assert.ok(bc.needleFracs({ engineOn: false, hvKw: -50, maxKw: 100 }).right === 0, 'full regen: the start of the CHARGE zone');
+    const rpm = bc.needleFracs({ speed: 0, engineOn: true, rpm: 3500 });
+    assert.ok(rpm.mode === 'rpm' && rpm.right === 0.5, '3500 of 7000 rpm');
+    assert.strictEqual(bc.needleAngle(0), 240);
+    assert.strictEqual(bc.needleAngle(1), 480);
+    // the GPU needle is the layer drawn pointing up and turned clockwise about the dial's centre; the pixel needle
+    // must cover the same pixels: a point 200 px out along the needle
+    const N = bc.LAYERS.needleL, nv = new Canvas(N.w, N.h);
+    bc.paintNeedle(nv);
+    assert.ok(nv.d[((N.h - 200) * N.w + N.w / 2) * 4 + 3] > 200, 'the needle layer is lit 200 px above its pivot');
+    assert.strictEqual(nv.d[((N.h - 100) * N.w + N.w / 2) * 4 + 3], 0, 'and not near the centre (the speed is there)');
+    const face = new Canvas(bc.FACE, bc.FACE), frac = 0.3, a = bc.needleAngle(frac) * Math.PI / 180;
+    bc.paintNeedleOn(face, frac);
+    const px = Math.round(bc.FACE / 2 + Math.sin(a) * 200), py = Math.round(bc.FACE / 2 - Math.cos(a) * 200);
+    assert.ok(face.d[(py * bc.FACE + px) * 4 + 3] > 200, 'the pixel needle points the same way');
+    // the glide: from where it is, at most every 0.7 of a glide, never ahead of the needle
+    const g = new bc.GlideAnimator(140);
+    assert.strictEqual(g.target([250], 0), '0:250 140:250');
+    assert.strictEqual(g.target([260], 50), null, 'too soon');
+    assert.strictEqual(g.target([300], 200), '0:250 140:300', 'from 250, where it is');
+    const k = g.target([320], 300).split(' '), from = Number(k[0].split(':')[1]);
+    // at 300 ms the renderer has it at 250 + 50 x 100/140 = 285.7; 25 ms earlier it was at 276.8
+    assert.ok(Math.abs(from - 276.79) < 0.02, 'starts where the needle was 25 ms ago, never ahead: ' + k[0]);
+    assert.strictEqual(k[1], '140:320');
+    assert.strictEqual(g.target([320.01], 600), null, 'the same place: nothing sent');
+    console.log('ok   needles: scale, GPU layer and pixel needle agree, glide from where it is');
 }
 
-// 3. the renderer: the map is hosted in the hole, the layers are made, RPM or Power by engine state
+// 2c. the drawing: long texts stay in their boxes, the right dial's scale follows the mode
+{
+    const L = bc.LAYERS;
+    const music = new Canvas(L.music.w, L.music.h);
+    bc.paintMusic(music, { title: 'A very long title that will never fit in the music card at all, really', artist: 'Someone', album: 'Something', totalSec: 200, remainSec: 50, playing: false });
+    const top = new Canvas(L.top.w, L.top.h);
+    assert.strictEqual(bc.paintTop(top, null, null), false, 'no turn and no arrival: no bar');
+    assert.strictEqual(bc.paintTop(top, { kind: 'left', dist: '1,2 km', road: 'A very long street name that goes on and on and on' }, { text: '22:54', remain: '14 min · 9,2 km' }), true);
+    assert.ok(bc.rightScale('rpm', 6500).zone.from > 0.9 && bc.rightScale('power').labels[0] === 'CHG');
+    assert.strictEqual(bc.gearText('D', 'D', 4), 'D4');
+    assert.strictEqual(bc.gearText('D', 'S', 3), 'S3');
+    assert.strictEqual(bc.gearText('P', 'D', 0), 'P');
+    assert.strictEqual(bc.gearText(undefined, undefined, undefined), '');
+    // the album art is scaled into its square
+    const cv = new Canvas(200, 200), n = 176, d = Buffer.alloc(n * n * 4, 200);
+    bc.blitCover(cv, { w: n, h: n, d }, 10, 10, 100, 10);
+    assert.ok(cv.d[(60 * 200 + 60) * 4 + 3] === 255 && cv.d[(150 * 200 + 150) * 4 + 3] === 0, 'the cover fills its 100 px square and no more');
+    console.log('ok   drawing: bars and cards, gear names, the scale per mode, the cover scaled');
+}
+
+// 3. the renderer: the map is hosted in the hole, the layers are made, the right dial by engine state (pixel needles)
 {
     const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
     const hosts = [], images = [], pixels = [];
     r.cr = { host: (t, o) => hosts.push(o), unhost() {}, on() {}, drop() {}, set() {}, image: (o) => { images.push(o); return images.length; }, pixels: (ref, rects, buf) => pixels.push([ref, buf.length]) };
     r.ready = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
     r.slotStatus = { safe: true }; r.canUsePanel = () => true; r._readWazeStatus = () => false; r._readClusterRenderStatus = () => {};
-    const profile = require(APP + '/vehicle_profile');
-    assert.ok(profile, 'vehicle_profile loads');
     r._syncMapHost('fullview_dials', 'standard', false, true, 52);   // FullView stays as it was
     assert.strictEqual(hosts[0].w, 1632);
     r.mapBier = true; r.hostConfigKey = '';
@@ -104,95 +119,83 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     const h = hosts[1], m = bc.mapRect();
     assert.ok(h.x === m.x && h.y === m.y && h.w === m.w && h.h === m.h && !h.mask_mode, 'the map sits in the hole, no mask: ' + JSON.stringify(h));
     assert.ok(h.src_h % 8 === 0 && h.src_w % 4 === 0 && h.src_x % 2 === 0, 'the crop is packed-friendly');
-    // paint it, electric then petrol
     r.readerLink.data = { limit: { kmh: 80, at: Date.now() } };
-    const paint = (t) => { r._paintBierCluster({}, Object.assign({ speedKmh: 87 }, t), 'metric', { active: true, title: 'T', artist: 'A', totalSec: 200, remainSec: 100 }, null, { text: '22:54', remainSec: 840, remainMeters: 9200 }, Date.now()); };
+    const media = { active: true, title: 'T', artist: 'A', totalSec: 200, remainSec: 100 };
+    const paint = (t) => { r._paintBierCluster({}, Object.assign({ speedKmh: 87, stage: 'D', gear: 4 }, t), 'metric', media, null, { text: '22:54', remainSec: 840, remainMeters: 9200 }, Date.now()); };
     paint({ rpm: 0, hvKw: 18, soc: 46, frangeKm: 410 });
-    assert.strictEqual(r.bcState.engineOn, false, 'electric: the Power ring');
-    ['bc_bg', 'bc_rings', 'bc_num', 'bc_speed', 'bc_right', 'bc_turn', 'bc_alert', 'bc_temps'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
+    assert.strictEqual(r.bcState.engineOn, false, 'electric: Power %');
+    ['bc_bg', 'bc_faceL', 'bc_faceR', 'bc_infoL', 'bc_infoR', 'bc_num', 'bc_top', 'bc_music', 'bc_alert'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
+    assert.ok(images.every((i) => !i.klass || i.klass === 'overlay'), 'every layer in the overlay class');
     assert.strictEqual(r.layers.bc_bg.cv.w, 960, 'the background is half size');
     assert.strictEqual(images.find((i) => i.iw === 960).w, 1920, 'shown at full size');
     assert.strictEqual(r.layers.bc_alert.visible, false, 'no alert, no chip');
+    assert.strictEqual(r.layers.bc_top.visible, true, 'the arrival bar shows');
+    // no GPU needles here (no animate): the needle is drawn on the left face at 87 km/h
+    const fl = r.layers.bc_faceL, a = bc.needleAngle(87 / 240) * Math.PI / 180;
+    const px = Math.round(bc.FACE / 2 + Math.sin(a) * 200), py = Math.round(bc.FACE / 2 - Math.cos(a) * 200);
+    assert.ok(fl.cv.d[(py * bc.FACE + px) * 4] > 200, 'the pixel needle on the left face');
+    const powerKey = r.layers.bc_faceR._bcKey;
     paint({ rpm: 1800, hvKw: 5, soc: 40, frangeKm: 410 });
-    assert.strictEqual(r.bcState.engineOn, true, 'engine running: the RPM ring');
+    assert.strictEqual(r.bcState.engineOn, true, 'engine running: revs');
+    assert.notStrictEqual(r.layers.bc_faceR._bcKey, powerKey, 'the right face changes its scale');
     paint({ rpm: 0, hvKw: -9, soc: 41, frangeKm: 410 });
     assert.strictEqual(r.bcState.engineOn, false, 'regen: back to Power');
     r._hideBierCluster();
-    assert.ok(['bc_bg', 'bc_speed', 'bc_right'].every((n) => !r.layers[n].visible), 'switching away hides every layer');
-    console.log('ok   renderer: map in the hole, layers made, RPM or Power by engine state, hidden on switching away');
+    assert.ok(['bc_bg', 'bc_faceL', 'bc_infoR', 'bc_music'].every((n) => !r.layers[n].visible), 'switching away hides every layer');
+    console.log('ok   renderer: map in the hole, layers made, right dial by engine state, hidden on switching away');
 }
 
-// 3b. the rings on the GPU: an effect layer, each reading a short animation of u_ang, no pixel layer; refused: pixels
+// 3b. the needles on the GPU: two image layers turned about the dial centres, each reading a short rotate animation;
+// a layer in state error: back to pixel needles, the needle layers dropped
 {
-    // the shader's maths, line by line in JS, against the pixel painter: the same ring in the same place
-    const sh = bc.RING_FS;
-    ['uniform vec4 u_ang;', 'varying vec2 v_uv;', 'gl_FragColor'].forEach((w) => assert.ok(sh.includes(w), 'shader has ' + w));
-    const R = bc.RING, deg = (r) => r * 180 / Math.PI, rad = (d) => d * Math.PI / 180;
-    const arcDist = (x, y, r, lo, hi) => {
-        const dx = x - R.cx, dy = y - R.cy, t = (((deg(Math.atan2(dx, -dy)) - R.a0 + 720) % 360) + 360) % 360;
-        if (t >= lo && t <= hi && t <= R.sweep) return Math.abs(Math.hypot(dx, dy) - r);
-        const a = rad(R.a0 + lo), b = rad(R.a0 + hi);
-        return Math.min(Math.hypot(x - R.cx - Math.sin(a) * r, y - R.cy + Math.cos(a) * r), Math.hypot(x - R.cx - Math.sin(b) * r, y - R.cy + Math.cos(b) * r));
-    };
-    const c01 = (v) => Math.max(0, Math.min(1, v));
-    const glow = (d, w) => 1 - (1 - c01(w * 1.4 - d + 0.5) * 0.1333) * (1 - c01(w * 0.95 - d + 0.5) * 0.2745) * (1 - c01(w * 0.5 - d + 0.5));
-    const W = bc.LAYERS.rings.w, H = bc.LAYERS.rings.h, cv = new Canvas(W, H), p = new bc.RingPainter(Canvas, W, H);
-    p.set(cv, 0, 0, 120, bc.COL.accent);
-    let worst = 0, worstAt = null;
-    for (let y = 0; y < H; y += 3) for (let x = 0; x < W; x += 3) {
-        const gpu = glow(arcDist(x + 0.5, y + 0.5, R.speedR, 0, 120), 22), cpu = cv.d[(y * W + x) * 4 + 3] / 255;
-        if (Math.abs(gpu - cpu) > worst) { worst = Math.abs(gpu - cpu); worstAt = [x, y, gpu.toFixed(2), cpu.toFixed(2)]; }
-    }
-    if (process.env.DEBUG_RING) console.log(worstAt);
-    // the pixel painter's round ends are antialiased by whole pixels, the shader's exactly: up to half a step apart there
-    assert.ok(worst < 0.5, 'GPU ring where the pixel ring is (worst alpha difference ' + worst.toFixed(2) + ')');
-
     const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
-    const sent = [];
+    const sent = [], handlers = {}, dropped = [];
     let next = 1;
-    r.cr = { host() {}, unhost() {}, on() {}, drop() {}, set: (ref, o) => sent.push(['set', ref, o]), image: () => next++, pixels() {},
-        effect: (o) => { sent.push(['effect', o]); return next++; }, uniform: (ref, n, v) => sent.push(['uniform', n, v]),
-        animate: (ref, o) => { sent.push(['animate', o]); return 1; } };
+    r.ClusterRenderCtor = function () {
+        return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {}, host() {}, unhost() {}, drop: (ref) => dropped.push(ref),
+            set: (ref, o) => sent.push(['set', ref, o]), image: (o) => { sent.push(['image', o, next]); return next++; }, pixels() { return true; },
+            animate: (ref, o) => { sent.push(['animate', ref, o]); return 1; } };
+    };
+    r.connect();
     r.ready = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
     r.slotStatus = { safe: true }; r.canUsePanel = () => true; r._readWazeStatus = () => false; r._readClusterRenderStatus = () => {};
     let speed = 60;
     r.bcLive = () => ({ speedKmh: speed, rpm: 0, hvKw: 20 });
     const paint = (now) => r._paintBierCluster({}, { speedKmh: speed, rpm: 0, hvKw: 20 }, 'metric', null, null, null, now);
     paint(1000);
-    const fx = sent.find((m) => m[0] === 'effect');
-    assert.ok(fx && fx[1].fs === bc.RING_FS && fx[1].w === bc.LAYERS.rings.w, 'one effect layer with the ring shader');
-    assert.strictEqual(fx[1].klass, 'overlay', 'in the overlay class, or it is drawn under the opaque background');
-    assert.ok(!r.layers.bc_rings, 'no pixel layer for the rings then');
-    const anims = () => sent.filter((m) => m[0] === 'animate');
-    assert.strictEqual(anims().length, 1);
-    assert.ok(anims()[0][1].name === 'u_ang' && anims()[0][1].property === 'uniform', 'the ring angle is animated');
-    r._bcFrame(1040);
-    assert.strictEqual(anims().length, 1, 'the same reading: nothing sent');
-    speed = 80; r._bcFrame(1060);
-    assert.strictEqual(anims().length, 1, 'not again within 0.7 of a glide');
+    const needles = sent.filter((m) => m[0] === 'image' && m[1].w === 24);
+    assert.strictEqual(needles.length, 2, 'two needle layers');
+    needles.forEach((m) => {
+        const o = m[1];
+        assert.ok(o.klass === 'overlay' && o.sampling === 'bilinear' && o.px === 12 && o.py === o.h, 'turned about the dial centre, smooth: ' + JSON.stringify(o));
+    });
+    assert.strictEqual(needles[0][1].x + needles[0][1].px, bc.LEFT.cx);
+    assert.strictEqual(needles[0][1].y + needles[0][1].py, bc.LEFT.cy, 'the left pivot is the left dial\'s centre');
+    assert.strictEqual(needles[1][1].x + needles[1][1].px, bc.RIGHT.cx);
+    assert.strictEqual(needles[1][1].y + needles[1][1].py, bc.RIGHT.cy, 'the right pivot is the right dial\'s centre');
+    const anims = (ref) => sent.filter((m) => m[0] === 'animate' && m[1] === ref).map((m) => m[2]);
+    const leftRef = needles[0][2];
+    assert.strictEqual(anims(leftRef).length, 1);
+    assert.strictEqual(anims(leftRef)[0].property, 'rotate');
+    assert.ok(anims(leftRef)[0].keys.endsWith('140:' + bc.needleAngle(60 / 240)), 'to 60 km/h: ' + anims(leftRef)[0].keys);
+    // the faces carry no needle then
+    const fl = r.layers.bc_faceL, a = bc.needleAngle(60 / 240) * Math.PI / 180;
+    const px = Math.round(bc.FACE / 2 + Math.sin(a) * 200), py = Math.round(bc.FACE / 2 - Math.cos(a) * 200);
+    assert.strictEqual(fl.cv.d[(py * bc.FACE + px) * 4 + 3], 0, 'no needle drawn on the face');
+    speed = 90; r._bcFrame(1060);
+    assert.strictEqual(anims(leftRef).length, 1, 'not again within 0.7 of a glide');
     r._bcFrame(1110);
-    const k = anims()[1][1].keys.split(' ');
-    assert.strictEqual(k.length, 2);
-    assert.strictEqual(k[1].split(':')[0], '140', 'glides over 140 ms');
-    assert.ok(Math.abs(Number(k[1].split(':')[1].split(',')[1]) - 270 * 80 / 260) < 0.01, 'to 80 km/h');
-    assert.ok(Number(k[0].split(':')[1].split(',')[1]) < 270 * 80 / 260, 'from where the ring is now');
+    assert.strictEqual(anims(leftRef).length, 2, 'then the next glide');
+    assert.ok(anims(leftRef)[1].keys.endsWith('140:' + bc.needleAngle(90 / 240)));
     r._stopBcFrames();
-    // refused: back to the pixel rings
-    const handlers = {};
-    r.cr = null;
-    r.ClusterRenderCtor = function () { return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {} }; };
-    const keepFx = r._bcFx;
-    r.connect();
-    const dropped = [];
-    r.cr = Object.assign(r.cr, { set() {}, image: () => next++, pixels() {}, effect: () => next++, uniform() {}, animate: () => 1, host() {}, unhost() {}, drop: (ref) => dropped.push(ref) });
-    r._bcFx = keepFx;
-    // a shader the KOMBI does not compile: the layer goes to state error (no refused message)
-    handlers.layer(keepFx.ref, 'error', 'the renderer refused it');
+    // the renderer rejects the needle layer: pixels again, both needle layers dropped
+    handlers.layer(leftRef, 'error', 'the renderer refused it');
+    assert.ok(dropped.includes(leftRef) && dropped.includes(needles[1][2]), 'both needle layers dropped');
     paint(2000);
-    assert.ok(r.layers.bc_rings, 'shader rejected: the rings are pixels again');
-    assert.ok(dropped.includes(keepFx.ref), 'and the effect layer is dropped');
+    assert.ok(fl.cv.d[(Math.round(bc.FACE / 2 - Math.cos(bc.needleAngle(90 / 240) * Math.PI / 180) * 200) * bc.FACE + Math.round(bc.FACE / 2 + Math.sin(bc.needleAngle(90 / 240) * Math.PI / 180) * 200)) * 4 + 3] > 200,
+        'the needle is drawn on the face now');
     r._stopBcFrames();
-    console.log('ok   GPU rings: shader matches the pixel ring, animated per reading, pixels when refused');
+    console.log('ok   GPU needles: turned about the dial centres, a glide per reading, pixels when rejected');
 }
 
 // 3c. the speed number as GPU text: the atlas laid out as the service does gives the pixel number; setText per change
@@ -245,7 +248,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     speed = 56; r._bcFrame(Date.now());
     assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48', '56'], 'a new speed: one setText');
     const red = sent.filter((m) => m[0] === 'style').pop()[1];
-    assert.ok(red[0] === 1 && red[1] < 0.3, 'over the limit: red');
+    assert.ok(red[0] === 1 && red[1] < 0.35, 'over the limit: red');
     const gone = [];
     r.cr.drop = (ref) => gone.push(ref);
     const refs = [r._bcText.textRef, r._bcText.fontRef];

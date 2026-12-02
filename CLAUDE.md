@@ -322,3 +322,20 @@ Test: `node test/cockpit/bier-cluster.test.js`.
 
 ### 0.15.3 smooth rings (not tried on the car)
 - Nathan: the orange / blue stripe felt low fps (redrawn on the 250 ms tick, whole 600 x 590 layer). Now their own layer `bc_rings`: pixels listed once by angle (`RingPainter`), eased (`RingMotion`, tau 110 ms) in a 40 ms timer, only the changed rectangle sent (~270 KB/s with both moving, 9.9 MB pixel memory). Newest speed / rpm / kW come from `renderer.bcLive` (main.js; fastKw needle when electric). 0.15.4: round ends back (`_cap`: redrawn only for the end that moved; a test checks no marks are left behind) and the speed number has its own layer `bc_num`, repainted from the ring timer as soon as the speed changes. 10.4 MB pixel memory.
+
+### 0.15.5 GPU rings, map fills its window (not tried on the car)
+- Nathan (car): the rings still stuttered with 0.15.4's 25 fps pixel updates, and a thin edge of BMW's own map showed
+  between Waze and the window's rim.
+- Research (2 Dec 2026): bimmer-lab/apps (MIT) draws every gauge as a cluster-render `effect` layer (a GLSL ES 1.00
+  fragment shader run by the KOMBI) and sends only uniforms (20 Hz, rpm through a 120 ms filter); pixel layers there
+  are only for text. cluster-render's own PROTOCOL.md ("Animations", copy in
+  `projects/side-view/tools/amn-sideview-cam/vendor/cr/PROTOCOL.md`): `animate` with `property: 'uniform'` is played by
+  the renderer on every frame, nothing sent per frame; sending the same `anim` again replaces it ("its first key is where
+  the needle is now"). Pixel uploads share the 5500 KB/s budget with the map; uniforms and animations do not.
+- So the rings are now one effect layer (`RING_FS` in bier_cluster.js, our own shader, the same glow as `glowArc`), and
+  every new reading is a 140 ms linear animation of `u_ang` from where the renderer has it (`RingAnimator`). Colours are
+  plain uniforms. If the service refuses the layer (`refused` event, op `layer`), the 0.15.4 pixel rings come back.
+  Shader size is small (well under bimmer-lab's known-safe token counts, no texture reads).
+- Map: `mapRect()` is now 14 px larger than the hole on every side (`HOLE.outset`); the background hides the overflow.
+- Not done: the speed number is still a small pixel layer (`bc_num`); cluster-render text layers (`font()`/`text()`,
+  as the old GPU speed digits use) would take it off the upload budget too, but their glyph atlas tops out at 128 px.

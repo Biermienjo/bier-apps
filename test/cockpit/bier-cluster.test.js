@@ -30,7 +30,9 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     const k = cv.w / 1920, at = (x, y) => cv.d[((Math.floor(y * k)) * cv.w + Math.floor(x * k)) * 4 + 3];
     const m = bc.mapRect();
     assert.strictEqual(at(m.x + m.w / 2, m.y + m.h / 2), 0, 'the map shows through the hole');
-    assert.strictEqual(at(m.x + 4, m.y + 4), 0, 'also near its corner');
+    const H = bc.HOLE;
+    assert.strictEqual(at(H.x + 4, H.y + 40), 0, 'also near its edge');
+    assert.ok(m.x < H.x && m.y < H.y && m.x + m.w > H.x + H.w && m.y + m.h > H.y + H.h, 'the map is larger than the hole: no gap at its rim');
     assert.strictEqual(at(960, 40), 255, 'the rest is solid');
     assert.strictEqual(at(200, 640), 255);
     console.log('ok   background: solid, a hole for the map, ends at BMW\'s strip');
@@ -118,6 +120,73 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     r._hideBierCluster();
     assert.ok(['bc_bg', 'bc_speed', 'bc_right'].every((n) => !r.layers[n].visible), 'switching away hides every layer');
     console.log('ok   renderer: map in the hole, layers made, RPM or Power by engine state, hidden on switching away');
+}
+
+// 3b. the rings on the GPU: an effect layer, each reading a short animation of u_ang, no pixel layer; refused: pixels
+{
+    // the shader's maths, line by line in JS, against the pixel painter: the same ring in the same place
+    const sh = bc.RING_FS;
+    ['uniform vec4 u_ang;', 'varying vec2 v_uv;', 'gl_FragColor'].forEach((w) => assert.ok(sh.includes(w), 'shader has ' + w));
+    const R = bc.RING, deg = (r) => r * 180 / Math.PI, rad = (d) => d * Math.PI / 180;
+    const arcDist = (x, y, r, lo, hi) => {
+        const dx = x - R.cx, dy = y - R.cy, t = (((deg(Math.atan2(dx, -dy)) - R.a0 + 720) % 360) + 360) % 360;
+        if (t >= lo && t <= hi && t <= R.sweep) return Math.abs(Math.hypot(dx, dy) - r);
+        const a = rad(R.a0 + lo), b = rad(R.a0 + hi);
+        return Math.min(Math.hypot(x - R.cx - Math.sin(a) * r, y - R.cy + Math.cos(a) * r), Math.hypot(x - R.cx - Math.sin(b) * r, y - R.cy + Math.cos(b) * r));
+    };
+    const c01 = (v) => Math.max(0, Math.min(1, v));
+    const glow = (d, w) => 1 - (1 - c01(w * 1.4 - d + 0.5) * 0.1333) * (1 - c01(w * 0.95 - d + 0.5) * 0.2745) * (1 - c01(w * 0.5 - d + 0.5));
+    const W = bc.LAYERS.rings.w, H = bc.LAYERS.rings.h, cv = new Canvas(W, H), p = new bc.RingPainter(Canvas, W, H);
+    p.set(cv, 0, 0, 120, bc.COL.accent);
+    let worst = 0, worstAt = null;
+    for (let y = 0; y < H; y += 3) for (let x = 0; x < W; x += 3) {
+        const gpu = glow(arcDist(x + 0.5, y + 0.5, R.speedR, 0, 120), 22), cpu = cv.d[(y * W + x) * 4 + 3] / 255;
+        if (Math.abs(gpu - cpu) > worst) { worst = Math.abs(gpu - cpu); worstAt = [x, y, gpu.toFixed(2), cpu.toFixed(2)]; }
+    }
+    if (process.env.DEBUG_RING) console.log(worstAt);
+    // the pixel painter's round ends are antialiased by whole pixels, the shader's exactly: up to half a step apart there
+    assert.ok(worst < 0.5, 'GPU ring where the pixel ring is (worst alpha difference ' + worst.toFixed(2) + ')');
+
+    const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
+    const sent = [];
+    let next = 1;
+    r.cr = { host() {}, unhost() {}, on() {}, drop() {}, set: (ref, o) => sent.push(['set', ref, o]), image: () => next++, pixels() {},
+        effect: (o) => { sent.push(['effect', o]); return next++; }, uniform: (ref, n, v) => sent.push(['uniform', n, v]),
+        animate: (ref, o) => { sent.push(['animate', o]); return 1; } };
+    r.ready = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
+    r.slotStatus = { safe: true }; r.canUsePanel = () => true; r._readWazeStatus = () => false; r._readClusterRenderStatus = () => {};
+    let speed = 60;
+    r.bcLive = () => ({ speedKmh: speed, rpm: 0, hvKw: 20 });
+    const paint = (now) => r._paintBierCluster({}, { speedKmh: speed, rpm: 0, hvKw: 20 }, 'metric', null, null, null, now);
+    paint(1000);
+    const fx = sent.find((m) => m[0] === 'effect');
+    assert.ok(fx && fx[1].fs === bc.RING_FS && fx[1].w === bc.LAYERS.rings.w, 'one effect layer with the ring shader');
+    assert.ok(!r.layers.bc_rings, 'no pixel layer for the rings then');
+    const anims = () => sent.filter((m) => m[0] === 'animate');
+    assert.strictEqual(anims().length, 1);
+    assert.ok(anims()[0][1].name === 'u_ang' && anims()[0][1].property === 'uniform', 'the ring angle is animated');
+    r._bcFrame(1040);
+    assert.strictEqual(anims().length, 1, 'the same reading: nothing sent');
+    speed = 80; r._bcFrame(1080);
+    const k = anims()[1][1].keys.split(' ');
+    assert.strictEqual(k.length, 2);
+    assert.strictEqual(k[1].split(':')[0], '140', 'glides over 140 ms');
+    assert.ok(Math.abs(Number(k[1].split(':')[1].split(',')[1]) - 270 * 80 / 260) < 0.01, 'to 80 km/h');
+    assert.ok(Number(k[0].split(':')[1].split(',')[1]) < 270 * 80 / 260, 'from where the ring is now');
+    r._stopBcFrames();
+    // refused: back to the pixel rings
+    const handlers = {};
+    r.cr = null;
+    r.ClusterRenderCtor = function () { return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {} }; };
+    const keepFx = r._bcFx;
+    r.connect();
+    r.cr = Object.assign(r.cr, { set() {}, image: () => next++, pixels() {}, effect: () => next++, uniform() {}, animate: () => 1, host() {}, unhost() {}, drop() {} });
+    r._bcFx = keepFx;
+    handlers.refused('layer', keepFx.ref, 'shader did not compile');
+    paint(2000);
+    assert.ok(r.layers.bc_rings, 'refused: the rings are pixels again');
+    r._stopBcFrames();
+    console.log('ok   GPU rings: shader matches the pixel ring, animated per reading, pixels when refused');
 }
 
 // 4. the reader link: limit and alert come from the reader, old answers go

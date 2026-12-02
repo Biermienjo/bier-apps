@@ -875,7 +875,28 @@ class OverlayRenderer {
 
     _hideBierCluster() {
         this._stopBcFrames();
+        this._bcFxVisible(false);
         Object.keys(bierCluster.LAYERS).forEach((k) => this._setVisible('bc_' + k, false));
+    }
+
+    _bcFxVisible(vis) {
+        const fx = this._bcFx;
+        if (!fx || fx.visible === vis || !this.cr) return;
+        fx.visible = vis;
+        this.cr.set(fx.ref, { visible: vis });
+    }
+
+    /** The rings as an effect layer on the cluster's GPU (0.15.5); null where the service has none or refused it. */
+    _bcGpuRings() {
+        if (!this.cr || this._bcFxRefused || typeof this.cr.effect !== 'function' || typeof this.cr.animate !== 'function') return null;
+        if (!this._bcFx) {
+            const r = bierCluster.LAYERS.rings;
+            const ref = this.cr.effect({ target: 'panel', klass: 'content', z: 10, x: r.x, y: r.y, w: r.w, h: r.h, fs: bierCluster.RING_FS, visible: true });
+            if (!ref) { this._bcFxRefused = true; return null; }
+            this._bcFx = { ref, visible: true, anim: 0, cin: '', cout: '', animator: new bierCluster.RingAnimator(140) };
+            this.cr.uniform(ref, 'u_ang', [0, 0, 0, 0]);
+        }
+        return this._bcFx;
     }
 
     _stopBcFrames() {
@@ -887,7 +908,7 @@ class OverlayRenderer {
     /** One step of Bier Cluster's rings (25 a second while they move): newest readings, only the changed pixels. */
     _bcFrame(now) {
         const data = this._bcData, l = this.layers.bc_rings;
-        if (!data || !l) return;
+        if (!data) return;
         const live = (typeof this.bcLive === 'function' && this.bcLive()) || {};
         const pick = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
         const speed = pick(live.speedKmh, data.speed);
@@ -905,10 +926,23 @@ class OverlayRenderer {
         const targets = bierCluster.ringTargets(Object.assign({}, data, {
             speed: speed !== null && speed < 0.8 ? 0 : speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw),
         }));
+        const fx = this._bcGpuRings();
+        if (fx) {
+            const u = bierCluster.ringUniforms(targets), key = (c) => c.map((v) => v.toFixed(3)).join(' ');
+            if (key(u.cin) !== fx.cin) { fx.cin = key(u.cin); this.cr.uniform(fx.ref, 'u_cin', u.cin); }
+            if (key(u.cout) !== fx.cout) { fx.cout = key(u.cout); this.cr.uniform(fx.ref, 'u_cout', u.cout); }
+            const keys = fx.animator.target(u.ang, now);
+            if (keys) fx.anim = this.cr.animate(fx.ref, { property: 'uniform', name: 'u_ang', keys, interp: 'linear', anim: fx.anim }) || fx.anim;
+            this._bcFxVisible(true);
+            this._setVisible('bc_rings', false);
+            return;
+        }
+        if (!l || !this._bcRings) return;
         const dt = this._bcFrameAt ? now - this._bcFrameAt : 40;
         this._bcFrameAt = now;
         const rects = this._bcMotion.step(targets, dt)
             .map((r, i) => this._bcRings.set(l.cv, i, r.lo, r.hi, r.col)).filter(Boolean);
+        this._setVisible('bc_rings', true);
         if (!this.cr) return;
         if (!l.prevBuf) { this._upload('bc_rings', true); return; }
         const all = Buffer.from(l.cv.d.buffer, l.cv.d.byteOffset, l.cv.d.length);
@@ -956,8 +990,9 @@ class OverlayRenderer {
             bg._bcKey = bgKey; this._upload('bc_bg', true);
         }
         show('bg', true);
-        const rings = get('rings', { z: 10 });
-        if (!this._bcRings || this._bcRingsCv !== rings.cv) {
+        // the rings: on the GPU where the service takes it (no pixel layer then), else as pixels (0.15.4)
+        const rings = this._bcGpuRings() ? null : get('rings', { z: 10 });
+        if (rings && (!this._bcRings || this._bcRingsCv !== rings.cv)) {
             this._bcRings = new bierCluster.RingPainter(rings.cv.constructor, rings.rect.w, rings.rect.h);
             this._bcRingsCv = rings.cv;
             this._bcMotion = new bierCluster.RingMotion();
@@ -967,7 +1002,6 @@ class OverlayRenderer {
         this._bcData = data;
         get('num');
         this._bcFrame(now);
-        show('rings', true);
         show('num', true);
         if (!this._bcTimer) {
             this._bcTimer = setInterval(() => {
@@ -1189,6 +1223,11 @@ class OverlayRenderer {
         cr.on('refused', (op, ref, reason) => {
             const msg = op + ' ref=' + ref + ': ' + reason;
             if (this.refused.length < 16) this.refused.push(msg);
+            if (this._bcFx && ref === this._bcFx.ref && op === 'layer') {
+                // the GPU rings were refused: draw them as pixels again (0.15.4's way)
+                this._bcFxRefused = true;
+                this._bcFx = null;
+            }
             this.log.warn('cluster-render refused ' + msg);
         });
         cr.connect();
@@ -3328,6 +3367,7 @@ class OverlayRenderer {
 
     close() {
         this._stopBcFrames();
+        this._bcFx = null;
         if (this.cr) {
             this.cr.close();
             this.cr = null;

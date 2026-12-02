@@ -13,7 +13,7 @@
  */
 
 const KEEP_Y = 660;                              // BMW's own bottom strip starts here
-const HOLE = { x: 650, y: 120, w: 640, h: 380, r: 30, inset: 6 };       // the map window
+const HOLE = { x: 650, y: 120, w: 640, h: 380, r: 30, outset: 14 };     // the map window
 const RING = { cx: 300, cy: 290, speedR: 225, outerR: 272, a0: 225, sweep: 270 };    // inside the 600 x 600 speed layer
 const LAYERS = {
     bg: { x: 0, y: 0, w: 1920, h: 720, iw: 960, ih: 360 },
@@ -42,9 +42,11 @@ function layout(keepStrip) {
     return l;
 }
 
-/** Where the hosted map goes: the hole, a little smaller so BMW's own cluster does not peek out at its corners. */
+/** Where the hosted map goes: a little larger than the hole (0.15.5). The map is drawn under the background, so the
+ * background hides what sticks out, and no edge of BMW's own map shows between the map and the window's rim. */
 function mapRect() {
-    return { x: HOLE.x + HOLE.inset, y: HOLE.y + HOLE.inset, w: HOLE.w - 2 * HOLE.inset, h: HOLE.h - 2 * HOLE.inset };
+    const o = HOLE.outset;
+    return { x: HOLE.x - o, y: HOLE.y - o, w: HOLE.w + 2 * o, h: HOLE.h + 2 * o };
 }
 
 /** Make a rounded rectangle see-through (anti-aliased) in a canvas that shows 1920 x 720 at scale k. */
@@ -249,6 +251,81 @@ class RingPainter {
     }
 }
 
+
+/* ---- the rings on the car's GPU (0.15.5) ----
+ * How bimmer-lab/apps (MIT) makes its cluster themes smooth: gauges are cluster-render "effect" layers, a fragment shader
+ * drawn by the cluster itself, and the app only sends the value. Here the value is not even sent per frame: an
+ * `animate` of the uniform (PROTOCOL.md "Animations") lets the renderer move it between two readings on every frame it
+ * draws, and nothing waits for the upload budget the map needs. Their approach, our own shader. */
+const RING_FS = [
+    'precision mediump float;',
+    'varying vec2 v_uv;',
+    'uniform vec4 u_ang;',          // inner ring lo, hi; outer ring lo, hi: degrees from the ring's start, clockwise
+    'uniform vec3 u_cin;',          // inner ring colour, 0..1
+    'uniform vec3 u_cout;',         // outer ring colour
+    'const vec2 SIZE = vec2(' + LAYERS.rings.w + '.0, ' + LAYERS.rings.h + '.0);',
+    'const vec2 C = vec2(' + RING.cx + '.0, ' + RING.cy + '.0);',
+    'const float A0 = ' + RING.a0 + '.0;',
+    'const float SWEEP = ' + RING.sweep + '.0;',
+    // distance from p to the arc of radius r between lo and hi (degrees from A0), round ends
+    'float arcDist(vec2 p, float r, float lo, float hi) {',
+    '    vec2 d = p - C;',
+    '    float t = mod(degrees(atan(d.x, -d.y)) - A0 + 720.0, 360.0);',
+    '    if (t >= lo && t <= hi && t <= SWEEP) return abs(length(d) - r);',
+    '    float a = radians(A0 + lo), b = radians(A0 + hi);',
+    '    vec2 pa = C + vec2(sin(a), -cos(a)) * r, pb = C + vec2(sin(b), -cos(b)) * r;',
+    '    return min(length(p - pa), length(p - pb));',
+    '}',
+    // glowArc's three strokes (alpha 34, 70, 255) over each other
+    'float glow(float d, float w) {',
+    '    float a1 = clamp(w * 1.4 - d + 0.5, 0.0, 1.0) * 0.1333;',
+    '    float a2 = clamp(w * 0.95 - d + 0.5, 0.0, 1.0) * 0.2745;',
+    '    float a3 = clamp(w * 0.5 - d + 0.5, 0.0, 1.0);',
+    '    return 1.0 - (1.0 - a1) * (1.0 - a2) * (1.0 - a3);',
+    '}',
+    'void main() {',
+    '    vec2 p = v_uv * SIZE;',
+    '    float ai = u_ang.y - u_ang.x > 0.5 ? glow(arcDist(p, ' + RING.speedR + '.0, u_ang.x, u_ang.y), 22.0) : 0.0;',
+    '    float ao = u_ang.w - u_ang.z > 0.5 ? glow(arcDist(p, ' + RING.outerR + '.0, u_ang.z, u_ang.w), 10.0) : 0.0;',
+    '    float a = 1.0 - (1.0 - ai) * (1.0 - ao);',
+    '    if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }',
+    '    gl_FragColor = vec4((u_cin * ai + u_cout * ao) / max(ai + ao, 0.0001), a);',
+    '}',
+].join('\n');
+
+/** The values the shader takes for these ring targets (see ringTargets): u_ang and the two colours. */
+function ringUniforms(targets) {
+    const c = (col) => [col[0] / 255, col[1] / 255, col[2] / 255];
+    return { ang: [targets[0].lo, targets[0].hi, targets[1].lo, targets[1].hi], cin: c(targets[0].col), cout: c(targets[1].col) };
+}
+
+/**
+ * Feeds the GPU rings: each new reading becomes a short animation from where the ring is now (as the renderer plays
+ * it) to the reading, so the cluster moves it on every frame it draws. `send(keys)` gets 'ms:v,v,v,v ...' keys.
+ */
+class RingAnimator {
+    constructor(glideMs) {
+        this.glideMs = glideMs || 140;
+        this.from = null; this.to = null; this.at = 0;
+    }
+
+    /** Where the renderer has the ring now. */
+    now(t) {
+        if (!this.to) return null;
+        const f = clamp((t - this.at) / this.glideMs, 0, 1);
+        return this.to.map((v, i) => this.from[i] + (v - this.from[i]) * f);
+    }
+
+    /** A new target: the keys to send, or null when it is (nearly) where it goes already. */
+    target(ang, t) {
+        if (this.to && ang.every((v, i) => Math.abs(v - this.to[i]) < 0.05)) return null;
+        const cur = this.now(t) || ang;
+        this.from = cur; this.to = ang.slice(); this.at = t;
+        const k = (v) => v.map((x) => Math.round(x * 100) / 100).join(',');
+        return '0:' + k(cur) + ' ' + this.glideMs + ':' + k(ang);
+    }
+}
+
 /** Eases the rings towards their targets (about 0.1 s behind), so slow readings still move fluently. */
 class RingMotion {
     constructor() { this.now = [{ lo: 0, hi: 0 }, { lo: 0, hi: 0 }]; }
@@ -445,4 +522,4 @@ function paintTemps(cv, temps, units) {
     return true;
 }
 
-module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, RingPainter, RingMotion, paintNumber, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };
+module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, ringUniforms, RingAnimator, RING_FS, RingPainter, RingMotion, paintNumber, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };

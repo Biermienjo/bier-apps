@@ -451,3 +451,16 @@ the outside temperature is asked for (it is only sent on change) and counts up t
 - 10 (Bier View's camera choppy): the camera was decoded at 1088x408 (666 KB a moving picture) while shown at 672x252,
   sharing the 5500 KB/s budget with the map. Bier View Camera 0.5.1 (conf only, binary unchanged; it still calls itself
   0.5.0 in its log) decodes at 704x264 (264 KB), tex_level_bits 2 and dirty_threshold 8 again; Bier View 0.9.1 requires it.
+
+### Reading Waze faster (Cockpit 0.16.3, Reader 0.5.9, Route 0.8.0; not tried on the car)
+Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes another app's turn card over the bar.
+- Per picture on a Mac: arrival ~5 ms, limit ~10 ms, turn ~1 ms, crops ~8 ms; the car is slower and grabbing the
+  1920 x 720 picture comes on top (the stats file's reader.pace gives the real numbers). Reader 0.5.9: a picture every
+  0.3 s (was 0.5); every picture reads the turn and alerts; the arrival every 3 s once the layout is known, the limit
+  every 2 s once one is known, the crops every 10 s. Turns and alerts carry `seen` (when the picture was taken).
+- `countdown.js` (Cockpit): an Odometer adds up the car's speed; a reading counts as "this far when the picture was
+  taken", the distance driven since is taken off every step, and a new reading within Waze's rounding (10 m, 0.1 km)
+  does not make it jump. Turn and alert distances in Bier Cluster use it. Test: `node test/cockpit/countdown.test.js`.
+- The grey turn pill over the bar was most likely Bier Route's own cluster turn card: Route 0.8.0 keeps the reader's
+  'bier' flag for 10 s, and Cockpit writes its marker file 0644 (another app's umask could have made it unreadable).
+  If it still shows with Route 0.8.0, it is BMW's own CarPlay turn box (Bier Map's "Hide BMW's turn box").

@@ -22,7 +22,7 @@ const al = state(() => time);
 al.setFront(true); al.start('alert');
 const seeAlert = (a) => { time += 500; al.start('alert'); al.result(al.captureToken(), null, 'no-eta', null, null, time, a); return al.snapshot().alert; };
 assert.strictEqual(seeAlert({ kind: 'camera', distance: '300 m' }), null, 'one frame is not enough');
-assert.deepStrictEqual(Object.assign({}, seeAlert({ kind: 'camera', distance: '280 m' })), { kind: 'camera', distance: '280 m', at: time });
+assert.deepStrictEqual(Object.assign({}, seeAlert({ kind: 'camera', distance: '280 m' })), { kind: 'camera', distance: '280 m', at: time, seen: time });
 assert.strictEqual(seeAlert(null).distance, '280 m', 'a frame without it: it stays a moment');
 time += 3000; al.start('alert');
 assert.strictEqual(al.snapshot().alert, null, 'and goes after 2.5 s');

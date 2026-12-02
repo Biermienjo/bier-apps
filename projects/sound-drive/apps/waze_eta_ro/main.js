@@ -293,10 +293,12 @@ function background({ app, settings, signals, log }) {
      * by the reader's 'bier' flag, and by the marker file Bier Cockpit refreshes every 2 s while Bier Cluster owns the map
      * (the flag alone lapsed when Bier Cockpit's requests were slow, and Route's grey arrival pill showed up over the music).
      */
-    let bierMarkAt = 0, bierMark = false;
+    let bierMarkAt = 0, bierMark = false, bierFlagAt = 0;
     const bierCluster = () => {
-        if (data.bier === true) return true;
         const t = Date.now();
+        // 0.8.0: the reader's flag counts for 10 s after it was last seen (one slow request no longer lets the cards back)
+        if (data.bier === true) bierFlagAt = t;
+        if (t - bierFlagAt < 10000) return true;
         if (t - bierMarkAt >= 1000) {
             bierMarkAt = t;
             try {

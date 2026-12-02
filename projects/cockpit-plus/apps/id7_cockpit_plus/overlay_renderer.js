@@ -29,6 +29,7 @@ const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Canvas } = require('./kit/canvas');
 const bierCluster = require('./bier_cluster');
 const { ReaderLink } = require('./reader_link');
+const { Odometer, Countdown } = require('./countdown');
 const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage } = require('./kit/i18n');
 const { installStockBmwFonts, getFontSource } = require('./bmw_font');
@@ -759,6 +760,10 @@ class OverlayRenderer {
         this.hostConfigKey = '';
         this.mapBier = false;
         this.readerLink = new ReaderLink();
+        // 0.16.3: the turn's and the alert's distance counted down with the car's speed between Waze readings
+        this._bcOdo = new Odometer();
+        this._bcTurnCount = new Countdown();
+        this._bcAlertCount = new Countdown();
         this.bcState = {};
         this.userMapMode = 'fullview_dials';
         this.hostModeActive = 'native';
@@ -832,7 +837,9 @@ class OverlayRenderer {
             if (on) {
                 if (this._mapHostMarkedAt && now - this._mapHostMarkedAt < 2000) return;
                 this._mapHostMarkedAt = now;
-                fs.writeFileSync(file, JSON.stringify({ mode: 'bier_cluster', at: Date.now() }));
+                // readable by the other apps (Bier Route, Bier Map) whatever this app's umask (0.16.3)
+                fs.writeFileSync(file, JSON.stringify({ mode: 'bier_cluster', at: Date.now() }), { mode: 0o644 });
+                try { fs.chmodSync(file, 0o644); } catch (e) { /* ours or not there */ }
             } else if (this._mapHostMarkedAt) {
                 this._mapHostMarkedAt = 0;
                 fs.unlinkSync(file);
@@ -890,7 +897,7 @@ class OverlayRenderer {
             if (b.marks[what] !== undefined) return;
             b.marks[what] = sinceS;
         }
-        try { fs.writeFileSync('/dev/shm/bier-cockpit-boot.json', JSON.stringify(b, null, 1)); } catch (e) { /* not a car */ }
+        try { fs.writeFileSync('/dev/shm/bier-cockpit-boot.json', JSON.stringify(b, null, 1), { mode: 0o644 }); } catch (e) { /* not a car */ }
     }
 
     _hideBierCluster() {
@@ -1061,6 +1068,7 @@ class OverlayRenderer {
         const shown = speed === null ? null : Math.round(speed);
         const over = typeof data.limit === 'number' && shown !== null && shown > data.limit;
         this._bcStat('speed', shown, now);
+        this._bcOdo.add(now, speed === null ? 0 : speed);
         if (this._bcGpuText('num')) {
             this._bcSetText('num', shown === null ? '--' : String(shown), (over ? bierCluster.COL.red : bierCluster.COL.text).slice(0, 3).map((v) => v / 255).concat([1]));
             this._setVisible('bc_num', false);
@@ -1129,7 +1137,7 @@ class OverlayRenderer {
             refused: (this.refused || []).slice(-6),
         };
         Object.assign(out, extra || {});
-        try { fs.writeFileSync('/dev/shm/bier-cluster-stats.json', JSON.stringify(out, null, 1)); } catch (e) { /* not on a car */ }
+        try { fs.writeFileSync('/dev/shm/bier-cluster-stats.json', JSON.stringify(out, null, 1), { mode: 0o644 }); } catch (e) { /* not on a car */ }
         this._bcStats = null;
     }
 
@@ -1143,7 +1151,12 @@ class OverlayRenderer {
         const speed = num(t.speedKmh) === null ? null : (t.speedKmh < 0.8 ? 0 : t.speedKmh);
         const rpm = num(t.rpm) === null ? 0 : t.rpm;
         st.engineOn = st.engineOn ? rpm > 250 : rpm > 500;           // a little hysteresis, so the right dial does not flicker
-        const limit = link.limit(now), alert = s.bcAlerts !== false ? link.alert(now) : null;
+        const limit = link.limit(now);
+        let alert = s.bcAlerts !== false ? link.alert(now) : null;
+        if (alert) {
+            this._bcAlertCount.feed(alert.kind, alert.distance, alert.seen, this._bcOdo);
+            alert = Object.assign({}, alert, { distance: this._bcAlertCount.value(this._bcOdo) });
+        } else this._bcAlertCount.clear();
         const redline = Number(s.bcRedline) || 6500;
         const data = {
             speed, limit, engineOn: st.engineOn, rpm, hvKw: num(t.hvKw), maxKw: Number(s.bcMaxKw) || 100,
@@ -1213,7 +1226,11 @@ class OverlayRenderer {
         draw('infoR', [rightMode, bierCluster.gearText(data.stage, data.program, data.gear), regen ? 1 : 0, valGpu ? 'g' : bierCluster.valueText(data),
             data.rangeF === null ? 'x' : Math.round(data.rangeF), data.soc === null ? 'x' : Math.round(data.soc), data.rangeE === null ? 'x' : Math.round(data.rangeE)].join('|'),
             (cv) => bierCluster.paintInfoRight(cv, data, valGpu));
-        const readerTurn = link.turn(now);
+        let readerTurn = link.turn(now);
+        if (readerTurn) {
+            this._bcTurnCount.feed(readerTurn.kind + '|' + (readerTurn.exit || ''), readerTurn.dist, readerTurn.seen, this._bcOdo);
+            readerTurn = Object.assign({}, readerTurn, { dist: this._bcTurnCount.value(this._bcOdo) });
+        } else this._bcTurnCount.clear();
         const turn = readerTurn || (guide ? { guide, dist: (guide.dist ? String(guide.dist) : '--') + (guide.unit ? ' ' + guide.unit : ''), road: guide.road } : null);
         draw('top', [turn ? [turn.kind, turn.exit, turn.dist, turn.road, turn.guide ? guide.kind + guide.dir : ''].join('~') : '-', data.eta ? data.eta.text + '~' + data.eta.remain : '-'].join('|'),
             (cv) => bierCluster.paintTop(cv, turn, data.eta, (c, g, x, y, scl, fg, bgc) => drawArrow(c, g, x, y, scl, fg, bgc)));

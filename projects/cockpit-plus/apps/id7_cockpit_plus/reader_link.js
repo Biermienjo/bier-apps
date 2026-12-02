@@ -31,7 +31,7 @@ function request(command, socketPath) {
 function alertLabel(alert) {
     if (!alert) return null;
     const label = alert.kind === 'camera' ? 'Flitser' : 'Melding';
-    return { label, distance: alert.distance || '' };
+    return { label, distance: alert.distance || '', seen: alert.seen || alert.at, kind: alert.kind };
 }
 
 class ReaderLink {
@@ -87,7 +87,7 @@ class ReaderLink {
     /** The next turn as { kind, exit, dist, road } or null. */
     turn(now) {
         const v = this.fresh(this.data.turn, TURN_TTL, now);
-        return v ? { kind: v.kind, exit: v.exit, dist: v.distance || '', road: '' } : null;
+        return v ? { kind: v.kind, exit: v.exit, dist: v.distance || '', road: '', seen: v.seen || v.at } : null;
     }
 
     /** The alert now ({label, distance}) or null. */

@@ -9,7 +9,11 @@ const { createUnknowns } = require('./unknown');
 // 0.5.0: a picture every 1.5 s, not every 4 (reading one takes a few ms on a PC): a turn or a limit needs two that
 // agree, so it showed after 8 s and followed the road 4 s behind
 // 0.5.2: every 0.5 s (a picture is grabbed and read in well under that on a PC; the app shows the rate it gets)
-const INTERVAL = 500;
+// 0.5.9: a picture every 0.3 s (was 0.5; Nathan: the turn distance hundreds of metres behind). Each picture reads what
+// moves first (the turn card, alerts); the arrival card (every 3 s once the layout is known), the limit sign (every 2 s
+// once one is known) and the crops of what cannot be read (every 10 s) are read less often, so a picture is quicker.
+const INTERVAL = 300;
+const ETA_EVERY = 3000, LIMIT_EVERY = 2000, UNREADABLE_EVERY = 10000;
 const MAX_BACKOFF = 24000;
 const CAPTURE_TIMEOUT = 4500;
 const KEEP = 120000;
@@ -100,7 +104,7 @@ function state(now) {
             else if (alert) {
                 const previous = candidateAlert;
                 lastAlert = previous && previous.kind === alert.kind && capturedAt > previous.at && capturedAt - previous.at < ALERT_KEEP ?
-                    { kind: alert.kind, distance: alert.distance, at: capturedAt } : null;
+                    { kind: alert.kind, distance: alert.distance, at: capturedAt, seen: capturedAt } : null;
                 candidateAlert = { kind: alert.kind, at: capturedAt };
             }
             // 0.5.0: a frame without a sign (a bubble over it for a moment) does not take the limit away; it goes
@@ -127,7 +131,7 @@ function state(now) {
                     now() - lastTurn.at < TURN_KEEP;
                 const laneKey = turn.lanes ? JSON.stringify(turn.lanes) : '';
                 if (candidateTurn === key || verified) {
-                    lastTurn = Object.assign({ at: now() }, turn);
+                    lastTurn = Object.assign({ at: now(), seen: capturedAt }, turn);
                     if (candidateTurn !== key || candidateLanes !== laneKey) delete lastTurn.lanes;
                     if (turn.kind === 'lanes' && !lastTurn.lanes) lastTurn = null;
                 } else lastTurn = null;
@@ -177,7 +181,7 @@ function run() {
         eventGroups: { fields: { '32770': [2] }, events: { '32773': [5] } },
     };
     let gateStatus = 'initializing', gate, gateEpoch = 0, guidanceDue = 0, bierUntil = 0;
-    let knownLayout = null, knownLayoutAt = 0, wazeSeenAt = 0;
+    let knownLayout = null, knownLayoutAt = 0, wazeSeenAt = 0, etaAt = 0, limitAt = 0, limitKnown = false, unreadableAt = 0;
     function guidance(value) {
         probe.setGuidance(value && typeof value === 'object' ? value.projectedGuidanceActive : value);
         scheduleCapture();
@@ -280,16 +284,20 @@ function run() {
                 const frame = fs.readFileSync(FRAME);
                 if (!templates) templates = model([require('./eta-atlas.json')]);
                 const readStart = Date.now();
-                const eta = readEta(frame, dims[0], dims[1], templates);
+                const layoutFresh = knownLayout && capturedAt - knownLayoutAt < LAYOUT_KEEP;
+                const etaDue = !layoutFresh || capturedAt - etaAt >= ETA_EVERY;
+                const eta = etaDue ? readEta(frame, dims[0], dims[1], templates) : null;
+                if (etaDue) etaAt = capturedAt;
                 // 0.5.2: an alert card covers the arrival card in the fullscreen layout: the layout is then told by the
                 // alert, and the turn and the limit are read all the same
                 const alert = probe.wantsAlert() ? readAlert(frame, dims[0], dims[1], templates) : null;
                 let limit = null;
                 // 0.5.8: Waze's own arrival or alert card on the picture says it is Waze as well as its dock icon does (the
                 // dock check alone missed the sign whenever the icon looked different: limits read about 1 time in 50)
-                const dock = probe.wantsLimit() && (!!eta || !!alert || hasWazeDock(frame, dims[0], dims[1]));
+                const limitDue = !limitKnown || capturedAt - limitAt >= LIMIT_EVERY;
+                const dock = limitDue && probe.wantsLimit() && (!!eta || !!alert || hasWazeDock(frame, dims[0], dims[1]));
                 let layout = eta ? eta.layout : alert ? 'fullscreen' :
-                    ((dock || probe.wantsManeuvers()) && readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null);
+                    (!layoutFresh && (dock || probe.wantsManeuvers()) && readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null);
                 if (layout) { knownLayout = layout; knownLayoutAt = capturedAt; }
                 else if (knownLayout && capturedAt - knownLayoutAt < LAYOUT_KEEP) layout = knownLayout;
                 if (dock && layout && (!eta || / (m|km)$/.test(eta.distance))) limit = readSpeedLimit(frame, dims[0], dims[1], templates, layout);
@@ -300,12 +308,14 @@ function run() {
                         readSpeedLimit(frame, dims[0], dims[1], templates, 'fullscreen');
                 }
                 // 0.5.6: no layout known at all: the turn card is looked for in both (each card has its own place and shape)
+                if (dock) { limitAt = capturedAt; limitKnown = limit !== null; }
                 if (eta || alert || dock || layout) wazeSeenAt = capturedAt;
                 const turn = !probe.wantsManeuvers() ? null : layout ? readTurn(frame, dims[0], dims[1], templates, layout) :
                     (readTurn(frame, dims[0], dims[1], templates, 'dashboard') || readTurn(frame, dims[0], dims[1], templates, 'fullscreen'));
                 captureFailures = 0;
                 rate.noted(capturedAt, Date.now() - capturedAt, Date.now() - readStart);
-                if (dims[0] === 1920 && dims[1] === 720) {
+                if (dims[0] === 1920 && dims[1] === 720 && capturedAt - unreadableAt >= UNREADABLE_EVERY) {
+                    unreadableAt = capturedAt;
                     const missed = unreadable(frame, dims[0], dims[1], layout, { wantsLimit: dock, limit, wantsAlert: probe.wantsAlert(), alert, turn });
                     if (missed.length) unknowns.offer(frame, dims[0], missed);
                 }

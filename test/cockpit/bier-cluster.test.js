@@ -289,6 +289,73 @@ function faceLit(cv, frac, channel) {
     console.log('ok   reader link: an arrival not seen for 20 s goes');
 }
 
+// 3e. 0.16.4: the faces as ETC2 textures (once, cached), the turn's distance and the music's time and fill on the GPU
+{
+    const etc2 = require(APP + '/etc2');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-'));
+    const mk = () => {
+        const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: dir });
+        const sent = [], handlers = {};
+        let next = 1;
+        r.ClusterRenderCtor = function () {
+            return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {}, host() {}, unhost() {}, drop: (ref) => sent.push(['drop', ref]),
+                set: (ref, o) => sent.push(['set', ref, o]), image: (o) => { sent.push(['image', o, next]); return next++; },
+                pixels: (ref, rects, buf) => { sent.push(['pixels', ref, buf.length, buf]); return true; }, animate: () => 1,
+                asset: (o) => { sent.push(['asset', o, next]); return next++; }, effect: (o) => { sent.push(['effect', o, next]); return next++; },
+                bind: (ref, name, asset) => sent.push(['bind', ref, name, asset]),
+                font: (o) => { sent.push(['font', o]); return next++; }, text: (o) => { sent.push(['text', o, next]); return next++; },
+                setText: (ref, t) => sent.push(['setText', t, ref]), textStyle() {} };
+        };
+        r.connect();
+        r.ready = true; r.crTexts = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
+        r.slotStatus = { safe: true }; r.canUsePanel = () => true; r._readWazeStatus = () => false; r._readClusterRenderStatus = () => {};
+        return { r, sent, handlers };
+    };
+    const { r, sent, handlers } = mk();
+    let speed = 72;
+    r.bcLive = () => ({ speedKmh: speed, rpm: 0, hvKw: 10 });
+    r.readerLink.data = { turn: { kind: 'left', distance: '300 m', at: Date.now(), seen: Date.now() } };
+    const media = { active: true, title: 'T', artist: 'A', totalSec: 200, remainSec: 150, playing: true };
+    let now = Date.now();
+    const paint = () => r._paintBierCluster({}, { speedKmh: speed, rpm: 0, hvKw: 10 }, 'metric', media, null, null, now);
+    paint();
+    const assets = sent.filter((m) => m[0] === 'asset');
+    assert.ok(assets.length >= 2 && assets.every((a) => a[1].format === 'etc2rgba' && a[1].w === 540 && a[1].h === 540), 'faces as 540 px ETC2 assets');
+    const faceUp = sent.filter((m) => m[0] === 'pixels' && assets.some((a) => a[2] === m[1]));
+    assert.ok(faceUp.every((m) => m[2] === etc2.etc2Bytes(540, 540)), 'a quarter of the bytes: ' + faceUp.map((m) => m[2]));
+    assert.ok(sent.some((m) => m[0] === 'bind' && m[2] === 'u_tex'), 'the effect samples the asset');
+    assert.ok(!r.layers.bc_faceL && !r.layers.bc_faceP, 'no image faces then');
+    assert.ok(fs.readdirSync(dir).filter((f) => /^bc-face-.*\.etc2$/.test(f)).length >= 2, 'the compressed faces are kept for the next start');
+    // the distance counts down on the GPU between readings, every step
+    const distRef = sent.find((m) => m[0] === 'text' && m[1].align === 'left')[2];
+    const dists = () => sent.filter((m) => m[0] === 'setText' && m[2] === distRef).map((m) => m[1]);
+    for (let i = 0; i < 25; i++) { now += 40; r._bcFrame(now); }          // 1 s at 72 km/h = 20 m
+    assert.ok(dists().indexOf('300 m') >= 0 && dists().pop() === '280 m', 'counted down without a new reading: ' + dists().slice(-3));
+    // the music: a new second moves the fill (a set of its width) and sets the time text, no card pixels
+    const musicRef = r.layers.bc_music.ref;
+    const before = sent.filter((m) => m[0] === 'pixels' && m[1] === musicRef).length;
+    media.remainSec = 140; paint(); media.remainSec = 139; paint();
+    assert.strictEqual(sent.filter((m) => m[0] === 'pixels' && m[1] === musicRef).length, before, 'the card is not sent again for a new second');
+    const fill = sent.find((m) => m[0] === 'image' && m[1].iw === 4);
+    assert.ok(fill && sent.some((m) => m[0] === 'set' && m[1] === fill[2] && typeof m[2].w === 'number'), 'the fill follows by width');
+    assert.ok(sent.some((m) => m[0] === 'setText' && m[1] === '1:01 / 3:20'), 'the time as GPU text');
+    r._stopBcFrames();
+    // a second run finds the faces in the cache: the same bytes, no encoding needed
+    const second = mk();
+    second.r.bcLive = r.bcLive;
+    second.r._paintBierCluster({}, { speedKmh: speed, rpm: 0, hvKw: 10 }, 'metric', null, null, null, now);
+    const a1 = faceUp[0][3], a2 = second.sent.find((m) => m[0] === 'pixels' && m[2] === etc2.etc2Bytes(540, 540))[3];
+    assert.ok(Buffer.compare(a1, a2) === 0, 'cached faces are the same');
+    second.r._stopBcFrames();
+    // the renderer rejects a face effect: back to image faces
+    const eff = sent.find((m) => m[0] === 'effect' && m[1].fs && /u_tex/.test(m[1].fs));
+    handlers.layer(eff[2], 'error', 'refused');
+    paint();
+    assert.ok(r.layers.bc_faceL && r.layers.bc_faceP, 'refused: image faces again');
+    r._stopBcFrames();
+    console.log('ok   0.16.4: ETC2 faces (cached, refused -> images), distance counted down on the GPU, music fill by width');
+}
+
 // 4. the reader link: limit and alert come from the reader, old answers go
 {
     const { ReaderLink } = require(APP + '/reader_link');

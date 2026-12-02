@@ -200,6 +200,24 @@ class GlideAnimator {
 const NUMBER = { size: 150, font: 'light', chars: '-0123456789', pad: 6 };
 // 0.16.1: the right dial's value (revs or kW) as GPU text too: it changes several times a second
 const VALUE = { size: 52, font: 'light', chars: '-0123456789', pad: 4 };
+// 0.16.4: the turn's distance (it counts down several times a second) and the music's time as GPU text too
+const DIST = { size: 40, font: 'bold', chars: '0123456789 ,.kmi-', pad: 4 };
+const MTIME = { size: 20, font: 'label', chars: '0123456789:/ ', pad: 3 };
+const DIST_X = 76;                         // in the top bar, where the distance starts
+const ROAD_X = DIST_X + 172;               // the street after it at a fixed place (the distance may be GPU text)
+const MUSIC_TRACK = { x: 12 + 104 + 18, y: 4 + 98, h: 6, right: 140 };   // in the music card: the progress track
+/**
+ * The GPU texts: spec, where (x as align says, baseline), align, width, colour (0..1). Panel pixels.
+ */
+function gpuTexts() {
+    return {
+        num: { spec: NUMBER, x: LEFT.cx, baseline: LEFT.cy + 52, align: 'center', w: LAYERS.num.w, max: 4 },
+        val: { spec: VALUE, x: RIGHT.cx, baseline: RIGHT.cy + 42, align: 'center', w: 300, max: 5 },
+        dist: { spec: DIST, x: LAYERS.top.x + DIST_X, baseline: LAYERS.top.y + 4 + 35 + 14, align: 'left', w: ROAD_X - DIST_X - 8, max: 8 },
+        mtime: { spec: MTIME, x: LAYERS.music.x + LAYERS.music.w - 20, baseline: LAYERS.music.y + 4 + 106, align: 'right', w: 130, max: 14,
+            color: [140 / 255, 146 / 255, 156 / 255, 1] },
+    };
+}
 
 /** A glyph atlas for spec (NUMBER or VALUE): { w, h, pixels (r8), line, baselineY, glyphs } for cr.font(). */
 function numberFont(Canvas, spec) {
@@ -382,7 +400,7 @@ function turnIcon(cv, turn, cx, cy, sc) {
  * is left). turn = { kind, exit, dist, road, guide } (guide: the renderer's own arrow); eta = { text, remain }.
  * Returns false (nothing to show) when there is neither.
  */
-function paintTop(cv, turn, eta, drawArrow) {
+function paintTop(cv, turn, eta, drawArrow, distOnGpu) {
     cv.clear(COL.clear);
     const hasEta = Boolean(eta && (eta.text || eta.remain));
     if (!turn && !hasEta) return false;
@@ -405,11 +423,11 @@ function paintTop(cv, turn, eta, drawArrow) {
         if (turn.guide && drawArrow) drawArrow(cv, turn.guide, 40, mid, 0.62, COL.text, withA(COL.muted, 225));
         else turnIcon(cv, turn, 40, mid + 2, turn.kind === 'roundabout' ? 1.05 : 0.85);
         const dist = turn.dist || '--';
-        cv.text(dist, 76, mid + 14, 40, COL.text, BOLD);
+        if (!distOnGpu) cv.text(dist, DIST_X, mid + 14, 40, COL.text, BOLD);
         let road = turn.road ? String(turn.road).trim() : '';
         // 0.16.1: a roundabout says which exit, in words, before the street
         if (turn.kind === 'roundabout' && Number.isInteger(turn.exit) && turn.exit > 0) road = turn.exit + 'e afslag' + (road ? ' · ' + road : '');
-        const rx = 76 + cv.textWidth(dist, 40, BOLD) + 18;
+        const rx = ROAD_X;
         if (road) fitText(cv, road, rx, mid + 11, right - rx, 26, COL.muted, LABEL, 18);
     }
     return true;
@@ -444,7 +462,7 @@ function blitCover(cv, cover, x0, y0, s, r) {
 function clock(sec) { const t = Math.max(0, Math.round(sec)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
 
 /** The music card under the map: album art, title, artist and album, progress, "Gepauzeerd" when paused. */
-function paintMusic(cv, m) {
+function paintMusic(cv, m, progressOnGpu) {
     cv.clear(COL.clear);
     const w = cv.w, h = cv.h - 8, y0 = 4;
     cv.roundRect(0, y0, w, h, 22, COL.card);
@@ -467,12 +485,28 @@ function paintMusic(cv, m) {
     if (!m) return;
     const paused = m.playing === false;
     const total = isNum(m.totalSec) && m.totalSec > 0 ? m.totalSec : 0;
-    const right = paused ? 'Gepauzeerd' : total ? clock(total - (m.remainSec || 0)) + ' / ' + clock(total) : '';
-    const rw = right ? cv.textWidth(right, 20, paused ? BOLD : LABEL) : 0;
-    if (right) cv.text(right, w - 20, y0 + 106, 20, paused ? COL.amber : COL.muted, Object.assign({ align: 'right' }, paused ? BOLD : LABEL));
-    const bw = Math.max(40, w - 20 - rw - 16 - tx), f = total ? clamp((total - (m.remainSec || 0)) / total, 0, 1) : 0;
-    cv.roundRect(tx, y0 + 98, bw, 6, 3, COL.line);
-    if (f > 0.01) cv.roundRect(tx, y0 + 98, Math.max(6, bw * f), 6, 3, paused ? COL.amber : COL.accent);
+    // 0.16.4: a fixed track (the fill and the time may be GPU layers over it: nothing here changes every second)
+    const bw = w - MUSIC_TRACK.right - MUSIC_TRACK.x;
+    cv.roundRect(MUSIC_TRACK.x, MUSIC_TRACK.y, bw, MUSIC_TRACK.h, 3, COL.line);
+    if (paused) cv.text('Gepauzeerd', w - 20, y0 + 106, 20, COL.amber, Object.assign({ align: 'right' }, BOLD));
+    if (progressOnGpu) return;
+    const f = musicProgress(m);
+    if (!paused && total) cv.text(musicTime(m), w - 20, y0 + 106, 20, COL.muted, Object.assign({ align: 'right' }, LABEL));
+    if (f > 0.01) cv.roundRect(MUSIC_TRACK.x, MUSIC_TRACK.y, Math.max(6, bw * f), MUSIC_TRACK.h, 3, paused ? COL.amber : COL.accent);
+}
+
+/** How far the song is (0..1), its time as shown, and where the progress fill sits on the panel for a fraction. */
+function musicProgress(m) {
+    const total = m && isNum(m.totalSec) && m.totalSec > 0 ? m.totalSec : 0;
+    return total ? clamp((total - (m.remainSec || 0)) / total, 0, 1) : 0;
+}
+function musicTime(m) {
+    const total = m && isNum(m.totalSec) && m.totalSec > 0 ? m.totalSec : 0;
+    return m && m.playing !== false && total ? clock(total - (m.remainSec || 0)) + ' / ' + clock(total) : '';
+}
+function musicFillRect(f) {
+    const bw = LAYERS.music.w - MUSIC_TRACK.right - MUSIC_TRACK.x;
+    return { x: LAYERS.music.x + MUSIC_TRACK.x, y: LAYERS.music.y + MUSIC_TRACK.y, w: Math.max(0, Math.round(bw * f)), h: MUSIC_TRACK.h };
 }
 
 /** A Waze alert chip at the bottom of the map: warning triangle, kind and distance. */
@@ -492,6 +526,6 @@ function paintAlert(cv, alert) {
 module.exports = {
     KEEP_Y, HOLE, DIAL, LEFT, RIGHT, SPEED_MAX, RPM_MAX, FACE, LAYERS, COL, NUMBER,
     layout, mapRect, punch, paintBackground, rightScale, paintFace, paintNeedle, needleAngle, needleFracs, paintNeedleOn,
-    GlideAnimator, VALUE, numberFont, numberAnchor, valueAnchor, valueText, FACE_STORE, paintNumber, paintInfoLeft, gearText, paintInfoRight, turnIcon, paintTop,
+    GlideAnimator, VALUE, DIST, MTIME, gpuTexts, musicProgress, musicTime, musicFillRect, numberFont, numberAnchor, valueAnchor, valueText, FACE_STORE, paintNumber, paintInfoLeft, gearText, paintInfoRight, turnIcon, paintTop,
     blitCover, paintMusic, paintAlert,
 };

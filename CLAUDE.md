@@ -466,3 +466,13 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   If it still shows with Route 0.8.0, it is BMW's own CarPlay turn box (Bier Map's "Hide BMW's turn box").
 
 - Bier Comfort 0.5.2 (Nathan): the Move page shows the seat from the side (`seat_view.js`, our own drawing; IterioDev not used) with round hold-to-move arrow buttons next to each part (forward/back on the rail, seat up/down, tilt, backrest, headrest); the part lights up while it moves; buttons only for fitted motors.
+
+### Cockpit 0.16.4: less pixel traffic still (not tried on the car)
+- GPU text for the turn's distance (`dist`, counted down from countdown.js every 40 ms step) and the music's time
+  (`mtime`); the music's progress fill is a 4 x 4 image stretched by `set({ w })`. While driving, Bier Cluster then sends
+  pixels only when something really changes (a new song, the arrival's minute, a new turn).
+- The dial faces as `etc2rgba` assets (540 px, full sharpness) shown by an effect layer that samples them (`FACE_FS`),
+  ~0.9 MB for three instead of 3.1 MB. `etc2.js` is idv7lol's encoder (GPL-3.0-or-later) ported to Node 8, credited
+  in its header; encoded once per scale and kept in the data folder (`bc-face-<hash>.etc2`). Only with GPU needles;
+  refused or a layer in state error: back to the image faces. Layout: the road text now starts at a fixed place
+  (`ROAD_X`) and the music track has a fixed width, so the GPU parts can sit over them.

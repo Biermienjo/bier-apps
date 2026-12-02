@@ -30,6 +30,9 @@ const { Canvas } = require('./kit/canvas');
 const bierCluster = require('./bier_cluster');
 const { ReaderLink } = require('./reader_link');
 const { Odometer, Countdown } = require('./countdown');
+const etc2 = require('./etc2');
+/** An effect layer showing an etc2rgba asset as it is (straight alpha), for the dial faces (0.16.4). */
+const FACE_FS = 'precision mediump float;varying vec2 v_uv;uniform sampler2D u_tex;void main(){gl_FragColor=texture2D(u_tex,v_uv);}';
 const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage } = require('./kit/i18n');
 const { installStockBmwFonts, getFontSource } = require('./bmw_font');
@@ -760,6 +763,7 @@ class OverlayRenderer {
         this.hostConfigKey = '';
         this.mapBier = false;
         this.readerLink = new ReaderLink();
+        this.dataDir = o.dataDir || null;
         // 0.16.3: the turn's and the alert's distance counted down with the car's speed between Waze readings
         this._bcOdo = new Odometer();
         this._bcTurnCount = new Countdown();
@@ -904,6 +908,8 @@ class OverlayRenderer {
         this._stopBcFrames();
         this._bcNeedlesVisible(false);
         this._bcTextVisible(false);
+        this._bcFillSet(null);
+        this._bcFacesVisible(null);
         Object.keys(bierCluster.LAYERS).forEach((k) => this._setVisible('bc_' + k, false));
     }
 
@@ -961,12 +967,13 @@ class OverlayRenderer {
         if (!cr || !this.crTexts || this._bcTextRefused[key] || typeof cr.font !== 'function' || typeof cr.text !== 'function' ||
             typeof cr.setText !== 'function' || typeof cr.textStyle !== 'function') return null;
         if (!this._bcTexts[key]) {
-            const num = key === 'num', spec = num ? bierCluster.NUMBER : bierCluster.VALUE;
-            const a = num ? bierCluster.numberAnchor() : bierCluster.valueAnchor();
-            const f = bierCluster.numberFont(Canvas, spec), w = num ? bierCluster.LAYERS.num.w : 300;
+            const g = bierCluster.gpuTexts()[key];
+            if (!g) return null;
+            const f = bierCluster.numberFont(Canvas, g.spec), w = g.w;
+            const x = Math.round(g.align === 'left' ? g.x : g.align === 'right' ? g.x - w : g.x - w / 2);
             const fontRef = cr.font({ target: 'panel', w: f.w, h: f.h, pixels: f.pixels, line: f.line, glyphs: f.glyphs });
-            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'overlay', z: 12, x: Math.round(a.x - w / 2), y: a.baseline - f.baselineY,
-                w, h: f.line + 4, font: fontRef, max: 5, align: 'center', size: f.line, color: [1, 1, 1, 1], visible: true, text: '' }) : 0;
+            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'overlay', z: 12, x, y: g.baseline - f.baselineY,
+                w, h: f.line + 4, font: fontRef, max: g.max, align: g.align, size: f.line, color: g.color || [1, 1, 1, 1], visible: true, text: '' }) : 0;
             if (!textRef) {
                 if (fontRef && typeof cr.drop === 'function') cr.drop(fontRef);
                 this._bcTextRefused[key] = true;
@@ -993,9 +1000,18 @@ class OverlayRenderer {
                 drop(g.textRef); drop(g.fontRef);
                 const l = this.layers.bc_infoR;
                 if (key === 'val' && l) l._bcKey = null;
-                this.log.warn('Bier Cluster: the ' + (key === 'num' ? 'speed number' : 'right dial\'s value') + ' goes back to pixels (' + why + ')');
+                ['bc_top', 'bc_music'].forEach((n) => { if (this.layers[n]) this.layers[n]._bcKey = null; });
+                this.log.warn('Bier Cluster: GPU text ' + key + ' goes back to pixels (' + why + ')');
             }
         });
+        const etcHit = Object.keys(this._bcEtc || {}).some((k) => ref === this._bcEtc[k].ref || ref === this._bcEtc[k].asset);
+        if (etcHit) {
+            this._bcEtcRefused = true;
+            Object.keys(this._bcEtc).forEach((k) => { drop(this._bcEtc[k].ref); drop(this._bcEtc[k].asset); });
+            this._bcEtc = {};
+            this.log.warn('Bier Cluster: the compressed dial faces go back to images (' + why + ')');
+        }
+        if (this._bcFill && ref === this._bcFill.ref) { this._bcFillRefused = true; drop(this._bcFill.ref); this._bcFill = null; }
         const n = this._bcNeedles;
         if (n && (ref === n.L.ref || ref === n.R.ref)) {
             this._bcNeedlesRefused = true;
@@ -1021,6 +1037,82 @@ class OverlayRenderer {
         if (col && g.color !== col.join(' ')) { g.color = col.join(' '); this.cr.textStyle(g.textRef, { color: col }); }
         if (g.text !== txt) { g.text = txt; this.cr.setText(g.textRef, txt); }
         if (!g.visible) { g.visible = true; this.cr.set(g.textRef, { visible: true }); }
+    }
+
+    /**
+     * The music's progress fill (0.16.4): a tiny solid image stretched to the played part; a new second changes only its
+     * width (a message, no pixels). rect null hides it. Null where the service has no image layers.
+     */
+    _bcFillSet(rect, col) {
+        const cr = this.cr;
+        if (!rect) { if (this._bcFill && this._bcFill.visible && cr) { this._bcFill.visible = false; cr.set(this._bcFill.ref, { visible: false }); } return true; }
+        if (!cr || this._bcFillRefused || typeof cr.image !== 'function' || typeof cr.pixels !== 'function') return false;
+        if (!this._bcFill) {
+            const ref = cr.image({ target: 'panel', klass: 'overlay', z: 12, x: rect.x, y: rect.y, w: Math.max(1, rect.w), h: rect.h, iw: 4, ih: 4,
+                sampling: 'nearest', visible: rect.w > 1, contend: true });
+            if (!ref) { this._bcFillRefused = true; return false; }
+            this._bcFill = { ref, w: Math.max(1, rect.w), visible: rect.w > 1, col: '' };
+        }
+        const f = this._bcFill, key = col.join(',');
+        if (f.col !== key) {
+            f.col = key;
+            const px = Buffer.alloc(4 * 4 * 4);
+            for (let i = 0; i < 16; i++) { px[i * 4] = col[0]; px[i * 4 + 1] = col[1]; px[i * 4 + 2] = col[2]; px[i * 4 + 3] = 255; }
+            cr.pixels(f.ref, null, px);
+        }
+        const show = rect.w > 1;
+        if (show && f.w !== rect.w) { f.w = rect.w; cr.set(f.ref, { w: rect.w }); }
+        if (show !== f.visible) { f.visible = show; cr.set(f.ref, { visible: show }); }
+        return true;
+    }
+
+    /**
+     * The dial faces as ETC2 textures (0.16.4): drawn at full size, compressed (etc2.js, idv7lol's encoder), sent once
+     * as an asset and shown by an effect layer that samples it. A quarter of the bytes, counted once: about 0.9 MB for
+     * the three instead of 3.1 MB, and sharper (540 px, not 360 scaled up). Only with GPU needles (pixel needles are
+     * drawn on the faces). The compressed bytes are kept in the app's data folder, so the encoding (a second or so on
+     * the car) is done once per scale. Null where the service cannot or refused: then the image faces.
+     */
+    _bcEtcFace(name, key, paint) {
+        const cr = this.cr;
+        if (!cr || this._bcEtcRefused || typeof cr.asset !== 'function' || typeof cr.effect !== 'function' || typeof cr.bind !== 'function') return null;
+        this._bcEtc = this._bcEtc || {};
+        let f = this._bcEtc[name];
+        if (f && f.key === key) return f;
+        const size = bierCluster.FACE, r = bierCluster.LAYERS[name];
+        const cv = new Canvas(size, size);
+        paint(cv);
+        const px = Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length);
+        // the colour of see-through pixels: the ticks' white, so the filtered edges do not darken
+        for (let i = 0; i < px.length; i += 4) if (px[i + 3] === 0) { px[i] = 236; px[i + 1] = 238; px[i + 2] = 242; }
+        const hash = require('crypto').createHash('sha1').update(px).digest('hex').slice(0, 16);
+        const file = this.dataDir ? path.join(this.dataDir, 'bc-face-' + hash + '.etc2') : null;
+        let data = null;
+        try { if (file) data = fs.readFileSync(file); } catch (e) { data = null; }
+        if (!data || data.length !== etc2.etc2Bytes(size, size)) {
+            data = etc2.encodeEtc2Rgba(px, size, size);
+            try { if (file) fs.writeFileSync(file, data); } catch (e) { /* kept only for this run */ }
+        }
+        if (f) { cr.drop(f.ref); cr.drop(f.asset); }
+        const asset = cr.asset({ target: 'panel', format: 'etc2rgba', w: size, h: size, sampling: 'bilinear' });
+        const ref = asset ? cr.effect({ target: 'panel', klass: 'overlay', z: 9, x: r.x, y: r.y, w: r.w, h: r.h, fs: FACE_FS, visible: false }) : 0;
+        if (!asset || !ref || !cr.pixels(asset, null, data)) {
+            if (ref) cr.drop(ref);
+            if (asset) cr.drop(asset);
+            this._bcEtcRefused = true;
+            return null;
+        }
+        cr.bind(ref, 'u_tex', asset);
+        f = this._bcEtc[name] = { ref, asset, key, visible: false };
+        return f;
+    }
+
+    /** Which ETC2 face shows: names, or null for none. */
+    _bcFacesVisible(names) {
+        Object.keys(this._bcEtc || {}).forEach((n) => {
+            const f = this._bcEtc[n], vis = !!(names && names.indexOf(n) >= 0);
+            if (f.visible !== vis && this.cr) { f.visible = vis; this.cr.set(f.ref, { visible: vis }); }
+        });
     }
 
     _stopBcFrames() {
@@ -1085,6 +1177,10 @@ class OverlayRenderer {
         }
         const now2 = Object.assign({}, data, { speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw) });
         if (this._bcGpuText('val')) this._bcSetText('val', bierCluster.valueText(now2));
+        // the turn's distance, counted down every step (0.16.4): GPU text, set from the countdown
+        if (this._bcDistMode && this._bcGpuText('dist')) {
+            this._bcSetText('dist', this._bcDistMode === 'count' ? this._bcTurnCount.value(this._bcOdo) : this._bcDistMode === 'fixed' ? this._bcDistFixed : '');
+        }
         const fr = bierCluster.needleFracs(now2);
         const needles = this._bcGpuNeedles();
         if (needles) {
@@ -1190,12 +1286,20 @@ class OverlayRenderer {
         data.rightKey = rightMode === 'rpm' ? 'rpm|' + redline : 'power';
         data.paintLeft = (cv) => bierCluster.paintFace(cv, ['0', '40', '80', '120', '160', '200', '240'], 'km/u', null);
         data.paintRight = (cv) => bierCluster.paintFace(cv, sc.labels, sc.sub, sc.zone);
-        get('faceL', { z: 9 }); get(data.rightFace, { z: 9 });
         const gpuNeedles = this._bcGpuNeedles();
-        const frNow = bierCluster.needleFracs(data);
-        this._bcFace('faceL', data.leftKey, data.paintLeft, gpuNeedles ? null : frNow.left);
-        this._bcFace(data.rightFace, data.rightKey, data.paintRight, gpuNeedles ? null : frNow.right);
-        show('faceL', true); show(data.rightFace, true); show(rightMode === 'rpm' ? 'faceP' : 'faceR', false);
+        const etcL = gpuNeedles ? this._bcEtcFace('faceL', data.leftKey, data.paintLeft) : null;
+        const etcR = etcL ? this._bcEtcFace(data.rightFace, data.rightKey, data.paintRight) : null;
+        if (etcL && etcR) {
+            this._bcFacesVisible(['faceL', data.rightFace]);
+            ['faceL', 'faceR', 'faceP'].forEach((n) => show(n, false));
+        } else {
+            this._bcFacesVisible(null);
+            get('faceL', { z: 9 }); get(data.rightFace, { z: 9 });
+            const frNow = bierCluster.needleFracs(data);
+            this._bcFace('faceL', data.leftKey, data.paintLeft, gpuNeedles ? null : frNow.left);
+            this._bcFace(data.rightFace, data.rightKey, data.paintRight, gpuNeedles ? null : frNow.right);
+            show('faceL', true); show(data.rightFace, true); show(rightMode === 'rpm' ? 'faceP' : 'faceR', false);
+        }
         this._bcData = data;
         if (!this._bcGpuText('num')) { get('num'); show('num', true); }
         const valGpu = Boolean(this._bcGpuText('val'));
@@ -1232,11 +1336,20 @@ class OverlayRenderer {
             readerTurn = Object.assign({}, readerTurn, { dist: this._bcTurnCount.value(this._bcOdo) });
         } else this._bcTurnCount.clear();
         const turn = readerTurn || (guide ? { guide, dist: (guide.dist ? String(guide.dist) : '--') + (guide.unit ? ' ' + guide.unit : ''), road: guide.road } : null);
-        draw('top', [turn ? [turn.kind, turn.exit, turn.dist, turn.road, turn.guide ? guide.kind + guide.dir : ''].join('~') : '-', data.eta ? data.eta.text + '~' + data.eta.remain : '-'].join('|'),
-            (cv) => bierCluster.paintTop(cv, turn, data.eta, (c, g, x, y, scl, fg, bgc) => drawArrow(c, g, x, y, scl, fg, bgc)));
+        const distGpu = Boolean(this._bcGpuText('dist'));
+        this._bcDistMode = !turn ? 'none' : readerTurn && this._bcTurnCount.base && this._bcTurnCount.base.meters !== null ? 'count' : 'fixed';
+        this._bcDistFixed = turn ? turn.dist || '--' : '';
+        if (distGpu && !turn) this._bcSetText('dist', '');
+        draw('top', [turn ? [turn.kind, turn.exit, distGpu ? 'g' : turn.dist, turn.road, turn.guide ? guide.kind + guide.dir : ''].join('~') : '-', data.eta ? data.eta.text + '~' + data.eta.remain : '-'].join('|'),
+            (cv) => bierCluster.paintTop(cv, turn, data.eta, (c, g, x, y, scl, fg, bgc) => drawArrow(c, g, x, y, scl, fg, bgc), distGpu));
         const m = media && media.active ? media : null;
-        const mk = m ? [m.title, m.artist, m.album, m.cover && m.cover.id, m.coverRev, m.playing === false ? 'P' : '', typeof m.remainSec === 'number' ? Math.ceil(m.remainSec) : -1, m.totalSec].join('~') : '-';
-        draw('music', mk, (cv) => bierCluster.paintMusic(cv, m));
+        const paused = Boolean(m && m.playing === false);
+        const fillCol = paused ? [255, 176, 40] : [230, 120, 50];
+        const progGpu = Boolean(this._bcGpuText('mtime')) && this._bcFillSet(m ? bierCluster.musicFillRect(bierCluster.musicProgress(m)) : null, fillCol);
+        if (progGpu) this._bcSetText('mtime', m ? bierCluster.musicTime(m) : '');
+        const mk = m ? [m.title, m.artist, m.album, m.cover && m.cover.id, m.coverRev, paused ? 'P' : '',
+            progGpu ? 'g' : (typeof m.remainSec === 'number' ? Math.ceil(m.remainSec) : -1), m.totalSec ? 't' : ''].join('~') + (progGpu ? '' : '~' + m.totalSec) : '-';
+        draw('music', mk, (cv) => bierCluster.paintMusic(cv, m, progGpu));
         draw('alert', alert ? alert.label + alert.distance : '-', (cv) => bierCluster.paintAlert(cv, alert));
         this.lastSummary.bierCluster = { on: true, limit, engineOn: data.engineOn, reader: link.lastError || 'ok',
             gpuNeedles: Boolean(gpuNeedles), gpuNumber: Boolean(this._bcText) };

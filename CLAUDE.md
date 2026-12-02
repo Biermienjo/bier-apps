@@ -535,3 +535,13 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   log: a look takes 0.8-1.9 s (UDS over TASU is slow) and the seat runs ~23 counts/s, so a stop waited a whole look past
   its target; when the target comes before the next look the STOP is now timed from the speed. The way back for
   getting out gets no correction. Test: the replay in `test/bier-comfort/bier-comfort.test.js` (seat timed as the car's).
+- 0.5.8 (car: going back took very long after the door, then the brake did nothing). Causes found in code (no log of
+  that ride): the car switching itself off sends the gear and speed as invalid, which cleared "standing still" right
+  when the door opened (the seat waited for the car to be fully off, or stopped half-way and went idle, ignoring the
+  brake); a brake press had to be seen 0.1 s apart in two readings, but a DSC reading takes ~0.5-1 s, so a tap was one
+  reading and never counted; a silent DSC was asked only every 5 s; each DSC reading and two extra position reads came
+  before the motor started. Now: invalid gear / speed keep the last valid one; one reading of a press counts (latched);
+  the foot that was on the brake is only learnt in the 10 s after the seat is back; a silent DSC gets one read each poll;
+  no DSC reads while a door opening waits; goTo takes the caller's fresh position (`from`); a move stopped on the way
+  but 10+ counts back still waits for the brake. Every easy exit step is in the app log ("easy exit: ..."):
+  `grep "easy exit\|seat driver" /var/opt/public/oap/oap_*/data/scaune_calde_ro.log | tail -n 30`.

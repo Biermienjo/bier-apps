@@ -89,7 +89,7 @@ class SeatMover {
         if (dir !== PLUS && dir !== MINUS) return Promise.resolve('bad direction');
         if (this.run) return Promise.resolve('busy');
         const run = this.run = { kind: 'hold', held: true, cancel: '' };
-        return this._drive(m, dir, HOLD_MAX_MS, () => (run.held ? '' : 'released'))
+        return this._drive(m, dir, HOLD_MAX_MS, null, () => (run.held ? '' : 'released'))
             .then((r) => { this.run = null; this.lastStop = r.why; return r.why; });
     }
 
@@ -108,6 +108,7 @@ class SeatMover {
      */
     goTo(targets, o) {
         const correct = !(o && o.correct === false);
+        const from = o && o.from;            // 0.5.8: positions just read by the caller: two reads fewer before it moves
         if (this.run) return Promise.resolve('busy');
         const run = this.run = { kind: 'goto', cancel: '' };
         const started = this.now();
@@ -117,7 +118,7 @@ class SeatMover {
                 const x = this.info.motors[d.m];
                 const target = Math.max(x.minus + EDGE, Math.min(x.plus - EDGE, Math.round(targets[d.m])));
                 for (let pass = 0; pass < 2; pass++) {
-                    const here = await this._position(d.m);
+                    const here = pass === 0 && from && Number.isFinite(from[d.m]) ? from[d.m] : await this._position(d.m);
                     if (here === null) return 'no position';
                     if (Math.abs(here - target) <= CLOSE) break;
                     const dir = target > here ? PLUS : MINUS;
@@ -137,7 +138,7 @@ class SeatMover {
                         await this._settled(d.m);
                         break;
                     }
-                    const r = await this._drive(d.m, dir, left, (p, rate, cycle, fresh) => {
+                    const r = await this._drive(d.m, dir, left, here, (p, rate, cycle, fresh) => {
                         if (!fresh) return '';
                         const c = this.coast[d.m] !== null ? this.coast[d.m] : 2;
                         const remain = (dir === PLUS ? target - p : p - target) - c;    // still to go before STOP is sent
@@ -220,11 +221,11 @@ class SeatMover {
      * One motor in one direction until shouldStop(position, rate, cycleMs, fresh) says why, or a safety stop. Returns
      * { why, pos }. The motor is always told STOP before this returns.
      */
-    async _drive(m, dir, maxMs, shouldStop) {
+    async _drive(m, dir, maxMs, known, shouldStop) {
         const x = this.info.motors[m];
         if (!this.usable(m)) return { why: 'not usable', pos: null };
         if (!this.speedOk()) return { why: 'not standing still', pos: null };
-        const start = await this._position(m);
+        const start = Number.isFinite(known) ? known : await this._position(m);
         if (start === null) return { why: 'no position', pos: null };
         if (dir === PLUS ? start >= x.plus - EDGE : start <= x.minus + EDGE) return { why: 'end stop', pos: start };
         const run = this.run, t0 = this.now();

@@ -1,5 +1,5 @@
 'use strict';
-// Bier Comfort (0.5.7, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
+// Bier Comfort (0.5.8, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
 // From the repo root: node test/bier-comfort/bier-comfort.test.js
 const assert = require('assert');
 const path = require('path');
@@ -63,7 +63,7 @@ function world(opts) {
             } else if (sid === 0x2E && did === 0xD708) {
                 const [m, act] = data.slice(2);
                 if (act === 0) { if (w.run && w.run.m === m) { if (o.runOn) w.coast = Object.assign({ until: w.t + o.runOn }, w.run); w.run = null; } }
-                else w.run = { m, dir: act };   // one motor at a time
+                else { w.run = { m, dir: act }; if (w.firstRunAt === undefined) w.firstRunAt = w.t; }   // one motor at a time
                 reply = [0x6E, 0xD7, 0x08];
             } else if (sid === 0x2E && did === 0xD714) {
                 if (w.refuseHeat) reply = [0x7F, 0x2E, 0x22];
@@ -246,10 +246,8 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         ex.door(false); ex.door(true); await ex.tick();
         assert.strictEqual(ex.state, 'out');
         assert.ok(Math.abs(home - w.pos[0] - 5 * COUNTS_PER_CM) <= CLOSE + 2, 'about 5 cm back: ' + (home - w.pos[0]));
-        ex.brake(1); await ex.tick();
-        assert.strictEqual(ex.state, 'out', 'a press is held 0.1 s first');
-        await w.sleep(150); await ex.tick();
-        assert.strictEqual(ex.state, 'idle');
+        ex.brake(1); ex.brake(0); await ex.tick();
+        assert.strictEqual(ex.state, 'idle', 'a tap seen in one reading is enough (0.5.8)');
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home: ' + (w.pos[0] - home));
         // moved by hand
         ex.brake(0); ex.door(false); ex.door(true); await ex.tick();
@@ -404,6 +402,7 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.strictEqual(travelOf([0x0B, 0xB8]), 30);
         const w = world();
         const d = new DscBrake(w.link, { now: w.now });
+        d.restMm = 12;
         assert.strictEqual(await d.poll(), false);
         w.brakeBar = 4; assert.strictEqual(await d.poll(), true, '4 bar: pressed');
         w.brakeBar = 0; w.pedalMm = 17; assert.strictEqual(await d.poll(), true, 'the pedal 5 mm down: pressed');
@@ -414,7 +413,9 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.strictEqual(d.pressed(), null);
         assert.ok(/no answer/.test(d.text()), d.text());
         const before = w.sent.length; await d.poll();
-        assert.strictEqual(w.sent.length, before, 'silent: asked only every 5 s');
+        assert.strictEqual(w.sent.length, before + 1, 'silent: one read a poll (a tap must not fall between)');
+        w.dscSilent = false; w.brakeBar = 20;
+        assert.strictEqual(await d.poll(), true, 'answers again with the press');
     }
     {
         // the DSC silent (car off, say): statusBrakingDriver still counts, and the start brings it back too
@@ -501,6 +502,39 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         w.brakeBar = 0; await ticks(60);                         // 15 s: nothing sends it back
         c.observeDoor(false); await ticks(8);
         assert.strictEqual(moves(), afterIn, 'not sent back again');
+    }
+    {
+        // 0.5.8: the car switching itself off after the door opened sends the gear and speed as invalid; that made the
+        // car "moving or unknown", so the seat waited long, or stopped on the way and then ignored the brake
+        const w = world({ rate: 23, latency: 400, runOn: 150 });
+        const vals = { auto: false, easyExit: true, easyExitCm: 5 };
+        const logs = [];
+        const c = createComfort({ settings: { get: (k) => vals[k], set() {} }, log: { info: (m) => logs.push(m), warn: (m) => logs.push(m) },
+            replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => w.diag, marker: { load: () => false, save() {} }, memory: { load: () => ({}), save() {} }, now: w.now, sleep: w.sleep });
+        const home = w.pos[0];
+        const ticks = async (n, ms) => { for (let i = 0; i < n; i++) { await w.sleep(ms || 250); await c.tick(); } };
+        c.observeCondition(10); c.observeGear('P'); c.observeSpeed(0); c.observeDoor(false);
+        await ticks(6, 400);
+        const t0 = w.now();
+        w.firstRunAt = undefined;
+        c.observeDoor(true);
+        await ticks(1);
+        c.observeCondition(12); c.observeGear('SIGNAL_UNGUELTIG'); c.observeSpeed(65535);   // switching off
+        await ticks(2);
+        c.observeCondition(5);
+        assert.ok(c.standstill(), 'still standing still with invalid gear and speed');
+        for (let i = 0; i < 40 && c.snapshot().exit.state !== 'out'; i++) await ticks(1);
+        const started = w.firstRunAt === undefined ? null : w.firstRunAt - t0;
+        assert.strictEqual(c.snapshot().exit.state, 'out', JSON.stringify(c.snapshot().exit));
+        assert.ok(started !== null && started < 3500, 'starts moving within 3.5 s of the door (car-like answers): ' + started + ' ms');
+        // the DSC silent a while (car asleep), then one tap answers
+        w.dscSilent = true; await ticks(40);
+        w.dscSilent = false; w.brakeBar = 15; await ticks(1); w.brakeBar = 0;
+        await ticks(20);
+        assert.strictEqual(c.snapshot().exit.state, 'idle', 'a single tap after a silent DSC brings it forward: ' + JSON.stringify(c.snapshot().exit));
+        assert.ok(Math.abs(w.pos[0] - home) <= 15, 'home: ' + Math.round(w.pos[0] - home));
+        assert.ok(logs.some((m) => /easy exit: brake pressed/.test(m)) && logs.some((m) => /easy exit: going back/.test(m)), 'the log tells the story');
     }
     console.log('ok   comfort: cold-start heating as Bier Heat\'s rule, memories saved and recalled');
 })().catch((e) => { console.error(e); process.exit(1); });

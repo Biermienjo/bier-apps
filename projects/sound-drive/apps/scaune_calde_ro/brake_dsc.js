@@ -11,8 +11,8 @@
 
 const PRESS_BAR = 3;
 const PRESS_MM = 4;
-const SILENT_AFTER = 3;          // no answer this many times in a row: ask only every 5 s
-const SILENT_EVERY_MS = 5000;
+const SILENT_AFTER = 3;          // no answer this many times in a row: one read a poll (0.5.8; was all, every 5 s:
+                                 // a tap on the brake fell between two)
 
 function word(d, off) {
     if (!d || d.length < off + 2) return null;
@@ -59,10 +59,20 @@ class DscBrake {
     async poll() {
         if (this.busy) return null;
         const t = this.now();
-        if (this.misses >= SILENT_AFTER && t - this.askedAt < SILENT_EVERY_MS) return null;
         this.busy = true;
         this.askedAt = t;
         try {
+            if (this.misses >= SILENT_AFTER) {
+                // silent (the car off, say): one identifier each time, the one that answered before
+                const did = this.pressDid || (this.travelOk ? 0xDBF5 : 0xDBE5);
+                const d = await this._read(did);
+                const val = did === 0xDBF5 ? travelOf(d) : pressureOf(did, d);
+                if (val === null) { this.misses++; return null; }
+                if (did === 0xDBF5) { this.mm = val; this.restMm = this.restMm === null ? val : Math.min(this.restMm, val); this.travelOk = true; }
+                else { this.bar = val; this.pressDid = did; }
+                this.misses = 0; this.seenAt = this.now();
+                return this.pressed();
+            }
             let got = false;
             if (this.pressDid === undefined) {
                 for (const did of [0xDBE5, 0xDB29]) {

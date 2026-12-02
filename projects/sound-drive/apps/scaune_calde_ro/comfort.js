@@ -178,13 +178,17 @@ function createComfort(o) {
         observeSpeed(raw) {
             const v = raw && typeof raw === 'object' ? raw.value : raw;
             const n = v === '' || v === null || v === undefined ? NaN : Number(v);
-            speed = isFinite(n) && n >= 0 && n < 65535 ? (n / 64 < 1 ? 0 : n / 64) : undefined;
+            // 0.5.8: an invalid reading (the car switching itself off) keeps the last one: it made the car "moving or
+            // unknown" right when the door opened, so the seat waited, or stopped half-way and never came back
+            if (!(isFinite(n) && n >= 0 && n < 65535)) return;
+            speed = n / 64 < 1 ? 0 : n / 64;
             speedAt = now();
         },
         /** 0.5.6: the selector (VehicleInformation.statusGearboxDrive.statusActualStageDrive): in P the car stands still. */
         observeGear(raw) {
             const v = raw && typeof raw === 'object' ? raw.value : raw;
-            gear = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' }[typeof v === 'string' ? v.trim().toUpperCase() : v] || null;
+            const g = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' }[typeof v === 'string' ? v.trim().toUpperCase() : v];
+            if (g) gear = g;                // 0.5.8: an invalid value (switching off) keeps the last gear
         },
         observeTemperature(raw) { const v = exteriorTemperature(raw); if (v !== null) { outdoor = v; tempAt = now(); } },
         /** Whether the outside temperature should be asked for now (the cold-start rule waits for it). */
@@ -265,8 +269,10 @@ function createComfort(o) {
             // 0.5.4: the brake from the DSC while easy exit waits for it, or while the Exit page shows it; not while a seat
             // move runs (its reads share the line with the move's)
             if (dsc && exit && (exit.wantsBrake() || t < watchUntil) && !movers.driver.busy()) {
+                const wasSilent = dsc.misses >= 3;
                 const p = await dsc.poll();
                 if (p !== null) exit.brake(p ? 1 : 0);
+                if (wasSilent !== dsc.misses >= 3) log.info('easy exit: DSC ' + (wasSilent ? 'answers again: ' + dsc.text() : 'gives no answer'));
             }
             if (exit) await exit.tick();
             if (heat && t - heatAt >= 1000) { heatAt = t; await heat.tick(ready()); }

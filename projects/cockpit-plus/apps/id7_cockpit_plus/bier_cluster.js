@@ -17,6 +17,7 @@ const HOLE = { x: 650, y: 120, w: 640, h: 380, r: 30, inset: 6 };       // the m
 const RING = { cx: 300, cy: 290, speedR: 225, outerR: 272, a0: 225, sweep: 270 };    // inside the 600 x 600 speed layer
 const LAYERS = {
     bg: { x: 0, y: 0, w: 1920, h: 720, iw: 960, ih: 360 },
+    rings: { x: 30, y: 70, w: 600, h: 500 },
     speed: { x: 30, y: 70, w: 600, h: 590 },
     right: { x: 1440, y: 100, w: 400, h: 560 },
     turn: { x: 760, y: 52, w: 420, h: 100 },
@@ -96,26 +97,126 @@ function glowArc(cv, cx, cy, r, w, a0, a1, col) {
     cv.arc(cx, cy, r - w / 2, r + w / 2, a0, a1, col, { round: true });
 }
 
-/** Speed ring, the speed, the limit sign, and the outer ring: RPM when the engine runs, Power % when electric. */
+/* ---- the two value rings: their own layer, so they can move at 25 frames a second ----
+ * Redrawing and sending the whole speed layer for every step made the stripes jump (about 4 steps a second). Each
+ * ring's pixels are listed once, sorted by angle; a step only rewrites the pixels between the old and the new tip. */
+const RING_BANDS = [{ r: RING.speedR, w: 22 }, { r: RING.outerR, w: 10 }];      // 0 speed, 1 RPM / Power
+
+/** Where the rings should be for these readings: degrees from the ring's start, and the colour. */
+function ringTargets(st) {
+    const sweep = RING.sweep, speed = typeof st.speed === 'number' && isFinite(st.speed) ? st.speed : null;
+    const over = typeof st.limit === 'number' && speed !== null && Math.round(speed) > st.limit;
+    const inner = { lo: 0, hi: speed === null ? 0 : sweep * clamp(speed / 260, 0, 1), col: over ? COL.red : COL.accent };
+    let outer;
+    if (st.engineOn) {
+        const f = clamp((st.rpm || 0) / (st.redlineRpm || 6500), 0, 1);
+        outer = { lo: 0, hi: sweep * f, col: f > 0.92 ? COL.red : COL.rpm };
+    } else {
+        const pct = clamp(Math.abs(st.hvKw || 0) / (st.maxKw || 100), 0, 1), regen = (st.hvKw || 0) < -0.3, half = sweep / 2;
+        outer = regen ? { lo: half - half * pct, hi: half, col: COL.green } : { lo: half, hi: half + half * pct, col: COL.accent };
+    }
+    return [inner, outer];
+}
+
+class RingPainter {
+    constructor(Canvas, w, h) {
+        this.Canvas = Canvas;
+        this.w = w; this.h = h;
+        this.templates = new Map();
+        this.bands = RING_BANDS.map((band) => {
+            const list = [], reach = band.w * 1.4 + 1;
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const dx = x + 0.5 - RING.cx, dy = y + 0.5 - RING.cy;
+                    if (Math.abs(Math.sqrt(dx * dx + dy * dy) - band.r) > reach) continue;
+                    const t = (Math.atan2(dx, -dy) * 180 / Math.PI - RING.a0 + 720) % 360;
+                    if (t <= RING.sweep) list.push([t, (y * w + x) * 4, x, y]);
+                }
+            }
+            list.sort((a, b) => a[0] - b[0]);
+            return {
+                t: Float32Array.from(list, (p) => p[0]), at: Int32Array.from(list, (p) => p[1]),
+                x: Int16Array.from(list, (p) => p[2]), y: Int16Array.from(list, (p) => p[3]),
+            };
+        });
+        this.reset();
+    }
+
+    /** The canvas is empty again (new layer). */
+    reset() { this.drawn = RING_BANDS.map(() => ({ lo: 0, hi: 0, col: '' })); }
+
+    /** The whole ring in one colour, drawn once; steps copy their pixels from it. */
+    _template(i, col) {
+        const key = i + ':' + col.join(',');
+        let cv = this.templates.get(key);
+        if (!cv) {
+            const { r, w } = RING_BANDS[i], a0 = RING.a0, a1 = RING.a0 + RING.sweep;
+            cv = new this.Canvas(this.w, this.h);
+            cv.clear(COL.clear);
+            cv.arc(RING.cx, RING.cy, r - w * 1.4, r + w * 1.4, a0, a1, withA(col, 34));
+            cv.arc(RING.cx, RING.cy, r - w * 0.95, r + w * 0.95, a0, a1, withA(col, 70));
+            cv.arc(RING.cx, RING.cy, r - w / 2, r + w / 2, a0, a1, col);
+            this.templates.set(key, cv);
+        }
+        return cv.d;
+    }
+
+    /** Move ring i to lo..hi in this colour on cv. Returns the changed rectangle, or null. */
+    set(cv, i, lo, hi, col) {
+        const was = this.drawn[i], name = col.join(','), band = this.bands[i];
+        const ranges = was.col === name
+            ? [[Math.min(lo, was.lo), Math.max(lo, was.lo)], [Math.min(hi, was.hi), Math.max(hi, was.hi)]]
+            : [[Math.min(lo, was.lo), Math.max(hi, was.hi)]];
+        this.drawn[i] = { lo, hi, col: name };
+        const src = this._template(i, col), d = cv.d;
+        let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
+        for (const [from, to] of ranges) {
+            if (to <= from) continue;
+            let a = 0, b = band.t.length;
+            while (a < b) { const m = (a + b) >> 1; if (band.t[m] < from) a = m + 1; else b = m; }
+            for (let k = a; k < band.t.length && band.t[k] <= to; k++) {
+                const o = band.at[k], on = band.t[k] >= lo && band.t[k] < hi;
+                const r = on ? src[o] : 0, g = on ? src[o + 1] : 0, bl = on ? src[o + 2] : 0, al = on ? src[o + 3] : 0;
+                if (d[o] === r && d[o + 1] === g && d[o + 2] === bl && d[o + 3] === al) continue;
+                d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = al;
+                const x = band.x[k], y = band.y[k];
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+        }
+        return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    }
+}
+
+/** Eases the rings towards their targets (about 0.1 s behind), so slow readings still move fluently. */
+class RingMotion {
+    constructor() { this.now = [{ lo: 0, hi: 0 }, { lo: 0, hi: 0 }]; }
+
+    step(targets, dtMs) {
+        const k = 1 - Math.exp(-clamp(dtMs, 0, 500) / 110);
+        return targets.map((t, i) => {
+            const c = this.now[i];
+            ['lo', 'hi'].forEach((end) => { c[end] = Math.abs(t[end] - c[end]) < 0.2 ? t[end] : c[end] + (t[end] - c[end]) * k; });
+            return { lo: c.lo, hi: c.hi, col: t.col };
+        });
+    }
+}
+
+/** The speed, the RPM or Power words and the limit sign (the rings are their own layer, see RingPainter). */
 function paintSpeed(cv, st) {
     cv.clear(COL.clear);
-    const { cx, cy, speedR, outerR, a0, sweep } = RING;
+    const { cx, cy } = RING;
     const speed = st.speed === null || st.speed === undefined ? null : Math.round(st.speed);
     const over = st.limit !== null && st.limit !== undefined && speed !== null && speed > st.limit;
-    const main = over ? COL.red : COL.accent;
-    const frac = speed === null ? 0 : clamp(speed / 260, 0, 1);
-    glowArc(cv, cx, cy, speedR, 22, a0, a0 + sweep * frac, main);
     const txt = speed === null ? '--' : String(speed);
     cv.text(txt, cx, cy + 76, 210, over ? COL.red : COL.text, { font: 'bold', align: 'center', literal: true });
     cv.text('km/u', cx, cy + 122, 38, COL.muted, { font: 'bold', align: 'center', literal: true });
     if (st.engineOn) {
-        const f = clamp((st.rpm || 0) / (st.redlineRpm || 6500), 0, 1);
-        glowArc(cv, cx, cy, outerR, 10, a0, a0 + sweep * f, f > 0.92 ? COL.red : COL.rpm);
         cv.text(Math.round((st.rpm || 0) / 10) * 10 + ' rpm', cx, cy + 166, 36, COL.rpm, { font: 'bold', align: 'center', literal: true });
     } else {
-        const pct = clamp(Math.abs(st.hvKw || 0) / (st.maxKw || 100), 0, 1), regen = (st.hvKw || 0) < -0.3;
-        const mid = a0 + sweep / 2, half = sweep / 2;
-        glowArc(cv, cx, cy, outerR, 10, regen ? mid - half * pct : mid, regen ? mid : mid + half * pct, regen ? COL.green : COL.accent);
+        const regen = (st.hvKw || 0) < -0.3;
         const kw = st.hvKw === null || st.hvKw === undefined ? '--' : Math.abs(Math.round(st.hvKw));
         cv.text((regen ? 'Terugwinnen ' : 'Elektrisch ') + kw + ' kW', cx, cy + 166, 34, regen ? COL.green : COL.accent, { font: 'bold', align: 'center', literal: true });
     }
@@ -280,4 +381,4 @@ function paintTemps(cv, temps, units) {
     return true;
 }
 
-module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };
+module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, RingPainter, RingMotion, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };

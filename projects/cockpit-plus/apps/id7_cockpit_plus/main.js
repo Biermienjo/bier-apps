@@ -232,6 +232,12 @@ function createBackgroundRuntime(bg) {
         tick(nowMs, forceUi) {
             const now = typeof nowMs === 'number' ? nowMs : Date.now();
             const model = state.computeModel(now);
+            // Bier Cluster's rings move between these ticks: they read the newest values themselves (not the example ones)
+            renderer.bcLive = model.telemetry && model.telemetry.demo ? null : () => {
+                const l = hub.live || {};
+                const fast = hub.fastKw && (l.rpm || 0) < 350 ? hub.fastKw.now(Date.now()) : null;
+                return { speedKmh: l.speedKmh, rpm: l.rpm, hvKw: typeof fast === 'number' ? fast : l.udsKw };
+            };
             renderer.render(model, demoReadouts.settings(settings.values), now);
             boxLayers.update(settings.values, {
                 hud: Boolean(model.telemetry && model.telemetry.hudNav && model.telemetry.hudNav.wocHudShowing),

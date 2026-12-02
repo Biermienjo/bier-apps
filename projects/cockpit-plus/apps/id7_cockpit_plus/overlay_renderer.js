@@ -874,7 +874,42 @@ class OverlayRenderer {
     }
 
     _hideBierCluster() {
+        this._stopBcFrames();
         Object.keys(bierCluster.LAYERS).forEach((k) => this._setVisible('bc_' + k, false));
+    }
+
+    _stopBcFrames() {
+        if (this._bcTimer) clearInterval(this._bcTimer);
+        this._bcTimer = null;
+        this._bcData = null;
+    }
+
+    /** One step of Bier Cluster's rings (25 a second while they move): newest readings, only the changed pixels. */
+    _bcFrame(now) {
+        const data = this._bcData, l = this.layers.bc_rings;
+        if (!data || !l) return;
+        const live = (typeof this.bcLive === 'function' && this.bcLive()) || {};
+        const pick = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+        const speed = pick(live.speedKmh, data.speed);
+        const targets = bierCluster.ringTargets(Object.assign({}, data, {
+            speed: speed !== null && speed < 0.8 ? 0 : speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw),
+        }));
+        const dt = this._bcFrameAt ? now - this._bcFrameAt : 40;
+        this._bcFrameAt = now;
+        const rects = this._bcMotion.step(targets, dt)
+            .map((r, i) => this._bcRings.set(l.cv, i, r.lo, r.hi, r.col)).filter(Boolean);
+        if (!this.cr) return;
+        if (!l.prevBuf) { this._upload('bc_rings', true); return; }
+        const all = Buffer.from(l.cv.d.buffer, l.cv.d.byteOffset, l.cv.d.length);
+        rects.forEach((rect) => {
+            const packed = packRect(all, l.rect.w, rect);
+            this.cr.pixels(l.ref, [rect], packed);
+            this.bytesSent += packed.length;
+            for (let y = rect.y; y < rect.y + rect.h; y++) {
+                const at = (y * l.rect.w + rect.x) * 4;
+                all.copy(l.prevBuf, at, at, at + rect.w * 4);
+            }
+        });
     }
 
     /** Bier Cluster (0.15.0): the own design over the whole cluster; see bier_cluster.js. */
@@ -910,6 +945,23 @@ class OverlayRenderer {
             bg._bcKey = bgKey; this._upload('bc_bg', true);
         }
         show('bg', true);
+        const rings = get('rings', { z: 10 });
+        if (!this._bcRings || this._bcRingsCv !== rings.cv) {
+            this._bcRings = new bierCluster.RingPainter(rings.cv.constructor, rings.rect.w, rings.rect.h);
+            this._bcRingsCv = rings.cv;
+            this._bcMotion = new bierCluster.RingMotion();
+            this._bcFrameAt = 0;
+            rings.cv.clear([0, 0, 0, 0]);
+        }
+        this._bcData = data;
+        this._bcFrame(now);
+        show('rings', true);
+        if (!this._bcTimer) {
+            this._bcTimer = setInterval(() => {
+                try { this._bcFrame(Date.now()); } catch (e) { this._stopBcFrames(); this.log.warn('ring frame: ' + (e.message || e)); }
+            }, 40);
+            if (this._bcTimer.unref) this._bcTimer.unref();
+        }
         const draw = (name, key, fn, extra) => {
             const l = get(name, extra);
             if (key !== l._bcKey || (this.cr && !l.prevBuf)) { const on = fn(l.cv); l._bcKey = key; l._bcOn = on !== false; this._upload('bc_' + name); }
@@ -3262,6 +3314,7 @@ class OverlayRenderer {
     }
 
     close() {
+        this._stopBcFrames();
         if (this.cr) {
             this.cr.close();
             this.cr = null;

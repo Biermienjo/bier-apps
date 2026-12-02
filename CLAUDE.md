@@ -319,3 +319,6 @@ Test: `node test/cockpit/bier-cluster.test.js`.
 
 ### Reader 0.5.5 / Route 0.7.6
 - Car, 2 Dec 2026: a full-screen turn card without a street name has its first row further right; the arrow stem crossed the icon area and was read as a leading "1" (120 m shown as 1120 m, arrow drawn straight). `turnAreas` now finds the icon in the row when it sticks out. Tested on a frame made from full-left, not on a real frame of that card (take one: see the command in `test/waze-eta-reader/frames.test.js`).
+
+### 0.15.3 smooth rings (not tried on the car)
+- Nathan: the orange / blue stripe felt low fps (redrawn on the 250 ms tick, whole 600 x 590 layer). Now their own layer `bc_rings`: pixels listed once by angle (`RingPainter`), eased (`RingMotion`, tau 110 ms) in a 40 ms timer, only the changed rectangle sent (~270 KB/s with both moving, 9.9 MB pixel memory). Newest speed / rpm / kW come from `renderer.bcLive` (main.js; fastKw needle when electric). Ends of the arcs are flat now (no round cap). The speed number still updates on the normal tick.

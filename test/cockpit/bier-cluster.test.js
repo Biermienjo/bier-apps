@@ -48,6 +48,25 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     console.log('ok   layers above the strip, ' + (bytes / 1048576).toFixed(1) + ' MB of pixel memory');
 }
 
+// 2b. the rings: a step only touches pixels near the tip, and ends in the same picture as drawing it at once
+{
+    const W = bc.LAYERS.rings.w, H = bc.LAYERS.rings.h;
+    const a = new bc.RingPainter(Canvas, W, H), b = new bc.RingPainter(Canvas, W, H), stepped = new Canvas(W, H), direct = new Canvas(W, H);
+    a.set(stepped, 0, 0, 100, bc.COL.accent);
+    const rect = a.set(stepped, 0, 0, 104, bc.COL.accent);
+    assert.ok(rect && rect.w * rect.h < 6000, 'a small step changes a small rectangle: ' + JSON.stringify(rect));
+    a.set(stepped, 0, 0, 60, bc.COL.accent);
+    b.set(direct, 0, 0, 60, bc.COL.accent);
+    assert.ok(Buffer.from(stepped.d.buffer).equals(Buffer.from(direct.d.buffer)), 'up and down again leaves nothing behind');
+    const motion = new bc.RingMotion(), to = bc.ringTargets({ speed: 130, engineOn: false, hvKw: -50, maxKw: 100 });
+    const first = motion.step(to, 40);
+    assert.ok(first[0].hi > 0 && first[0].hi < to[0].hi, 'eases towards the target');
+    for (let i = 0; i < 60; i++) motion.step(to, 40);
+    assert.strictEqual(motion.step(to, 40)[0].hi, to[0].hi, 'and arrives');
+    assert.deepStrictEqual(to[1].col, bc.COL.green, 'regen is green');
+    console.log('ok   rings: small updates, no leftovers, eased');
+}
+
 // 3. the renderer: the map is hosted in the hole, the layers are made, RPM or Power by engine state
 {
     const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
@@ -69,7 +88,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     const paint = (t) => { r._paintBierCluster({}, Object.assign({ speedKmh: 87 }, t), 'metric', { active: true, title: 'T', artist: 'A', totalSec: 200, remainSec: 100 }, null, { text: '22:54', remainSec: 840, remainMeters: 9200 }, Date.now()); };
     paint({ rpm: 0, hvKw: 18, soc: 46, frangeKm: 410 });
     assert.strictEqual(r.bcState.engineOn, false, 'electric: the Power ring');
-    ['bc_bg', 'bc_speed', 'bc_right', 'bc_turn', 'bc_alert', 'bc_temps'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
+    ['bc_bg', 'bc_rings', 'bc_speed', 'bc_right', 'bc_turn', 'bc_alert', 'bc_temps'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
     assert.strictEqual(r.layers.bc_bg.cv.w, 960, 'the background is half size');
     assert.strictEqual(images.find((i) => i.iw === 960).w, 1920, 'shown at full size');
     assert.strictEqual(r.layers.bc_alert.visible, false, 'no alert, no chip');

@@ -163,7 +163,7 @@ function run() {
             schema: { t: 'Enum', e: { PROJECTED: 0, NATIVE: 1 } } } },
         eventGroups: { fields: { '32770': [2] }, events: { '32773': [5] } },
     };
-    let gateStatus = 'initializing', gate, gateEpoch = 0, guidanceDue = 0;
+    let gateStatus = 'initializing', gate, gateEpoch = 0, guidanceDue = 0, bierUntil = 0;
     function guidance(value) {
         probe.setGuidance(value && typeof value === 'object' ? value.projectedGuidanceActive : value);
         scheduleCapture();
@@ -274,6 +274,12 @@ function run() {
                 const layout = eta ? eta.layout : alert ? 'fullscreen' :
                     ((dock || probe.wantsManeuvers()) && readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null);
                 if (dock && layout && (!eta || / (m|km)$/.test(eta.distance))) limit = readSpeedLimit(frame, dims[0], dims[1], templates, layout);
+                // 0.5.4: with no route (no arrival card, no alert) the layout is unknown, but the sign is still on the map:
+                // try the sign's place in both layouts (the ring and the digits must both fit, so a wrong guess reads nothing)
+                else if (dock && !layout && probe.wantsLimit()) {
+                    limit = readSpeedLimit(frame, dims[0], dims[1], templates, 'dashboard') ||
+                        readSpeedLimit(frame, dims[0], dims[1], templates, 'fullscreen');
+                }
                 const turn = layout && probe.wantsManeuvers() ? readTurn(frame, dims[0], dims[1], templates, layout) : null;
                 captureFailures = 0;
                 rate.noted(capturedAt, Date.now() - capturedAt, Date.now() - readStart);
@@ -308,6 +314,7 @@ function run() {
             else if (command === 'stop') probe.stop();
             else if (command === 'limit') probe.start('limit');
             else if (command === 'alert') probe.start('alert');
+            else if (command === 'bier') bierUntil = Date.now() + 6000;      // 0.5.4: Bier Cluster is drawing the cluster
             else if (command === 'collect') probe.start('collect');
             else if (command === 'cstop') probe.stopCollect();
             else if (command === 'cclear') collector.clear();
@@ -316,7 +323,7 @@ function run() {
             // 'cstat', 'collect', 'cstop', 'cclear' answer with what is kept; the others as before
             if (command[0] === 'c') { socket.end(JSON.stringify({ frames: collector.status() }) + '\n'); }
             else socket.end(JSON.stringify(Object.assign(probe.snapshot(), { gateStatus, captureDetail,
-                pace: { everyMs: rate.every, grabMs: rate.grab, readMs: rate.read }, unknown: unknowns.status().count })) + '\n');
+                pace: { everyMs: rate.every, grabMs: rate.grab, readMs: rate.read }, unknown: unknowns.status().count, bier: Date.now() < bierUntil })) + '\n');
             if (command === 'start' || command === 'eta' || command === 'limit' || command === 'collect' || command === 'alert') refreshGuidance();
             scheduleCapture();
         });

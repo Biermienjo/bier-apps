@@ -304,7 +304,7 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
 
 0.14.7: dropped `oem_size` (rectangle, not what Nathan wants: the slanted OEM window shape). Instead setting `mapMaskShape` (1/2/3 = cluster-render mask_mode on FullView's rectangle, + mapExtendLeft) so Nathan can photograph each shape in the car. mask 3 gave an oval in 0.14.3; 2 and 1 untested against his green line.
 
-## Bier Cluster (Bier Cockpit 0.15.0, not tried on the car)
+## Bier Cluster (Bier Cockpit 0.15.1; 0.15.0 tried on the car, 0.15.1 not yet)
 
 Nathan asked for his own cluster design over everything ("Aurora", dark blue with glow): setting `mapHostMode` =
 `bier_cluster`. `bier_cluster.js` draws, `overlay_renderer.js` (`_paintBierCluster`) owns the layers, `reader_link.js` asks
@@ -320,3 +320,14 @@ yet). Look at the layout off-car: render the layers to a PNG (see `test/cockpit/
 Inspiration (licences checked 2 Dec 2026): ALMSTRA/idv7lol (GPL-3.0-or-later, themes + editor), bimmer-lab/apps (MIT,
 Cluster Themes: GT3, M view with an oval map window, Vector with a music panel, ...). No code copied; credit them if some is.
 Test: `node test/cockpit/bier-cluster.test.js`.
+
+### 0.15.1 (car test 1 fixes, Reader 0.5.4 + Route 0.7.5 must be updated together)
+- Visible shape measured on Nathan's photos (panel px): top-right cut from (1593,25) to (1920,215), top-left from (0,150)
+  to (318,12), BMW red P lamp near (1877,246). So the right column starts at x 1440: ETA card 290 wide from y 118, music
+  card right edge <= 1840 from y 224. Everything stays inside 1920 x 720; nothing is drawn in the cut corners.
+- The Reader answers a `bier` command (flag lives 6 s); Bier Cockpit sends it each poll. While it is set Bier Route hides
+  its own panel parts (ETA pill, limit, ...) so nothing is drawn twice; ETA and turn come from the Reader first, Cockpit's own
+  data second. Own turn icons (left/right/fork/roundabout with exit/straight).
+- Music paused: "Gepauzeerd" chip and amber progress bar instead of nothing.
+- Reader reads the speed limit without a route too (layout unknown: tries dashboard, then fullscreen; wrong layout reads
+  nothing because ring and digits must both fit). Not yet checked on the car.

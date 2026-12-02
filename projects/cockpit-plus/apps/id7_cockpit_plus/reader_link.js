@@ -8,7 +8,7 @@
 const net = require('net');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
-const LIMIT_TTL = 5500, ALERT_TTL = 3000, EVERY_MS = 600;
+const LIMIT_TTL = 5500, ALERT_TTL = 3000, ETA_TTL = 120000, TURN_TTL = 6500, EVERY_MS = 400;
 
 function request(command, socketPath) {
     return new Promise((resolve, reject) => {
@@ -41,12 +41,16 @@ class ReaderLink {
     }
 
     /** Ask again when due and wanted. Returns at once; the answer arrives into this.data. */
-    poll(now, wantLimit, wantAlert) {
-        if (this.busy || now - this.lastAsk < EVERY_MS || (!wantLimit && !wantAlert)) return;
+    poll(now, wantLimit, wantAlert, wantNav) {
+        if (this.busy || now - this.lastAsk < EVERY_MS || (!wantLimit && !wantAlert && !wantNav)) return;
         this.busy = true; this.lastAsk = now;
         const run = async () => {
+            // 'start' = arrival and turns (a lease that runs out by itself); the same commands Bier Route sends
+            if (wantNav) this.data = Object.assign({}, this.data, await this.request('start'));
             if (wantLimit) this.data = Object.assign({}, this.data, await this.request('limit'));
             if (wantAlert) this.data = Object.assign({}, this.data, await this.request('alert'));
+            // tells Bier Route to leave the cluster to us (it keeps its HUD cards)
+            this.data = Object.assign({}, this.data, await this.request('bier'));
         };
         run().then(() => { this.lastError = ''; }).catch((e) => { this.lastError = e && e.code ? e.code : String(e && e.message); })
             .then(() => { this.busy = false; });
@@ -56,6 +60,18 @@ class ReaderLink {
 
     /** The limit in km/h now, or null. */
     limit(now) { const v = this.fresh(this.data.limit, LIMIT_TTL, now); return v && typeof v.kmh === 'number' ? v.kmh : null; }
+
+    /** The arrival as { text, remain } or null. */
+    eta(now) {
+        const v = this.fresh(this.data.eta, ETA_TTL, now);
+        return v ? { text: v.arrival || '', remain: [v.duration, v.distance].filter(Boolean).join(' \u00B7 ') } : null;
+    }
+
+    /** The next turn as { kind, exit, dist, road } or null. */
+    turn(now) {
+        const v = this.fresh(this.data.turn, TURN_TTL, now);
+        return v ? { kind: v.kind, exit: v.exit, dist: v.distance || '', road: '' } : null;
+    }
 
     /** The alert now ({label, distance}) or null. */
     alert(now) { return alertLabel(this.fresh(this.data.alert, ALERT_TTL, now)); }

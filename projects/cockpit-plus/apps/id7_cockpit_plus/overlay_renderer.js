@@ -865,7 +865,7 @@ class OverlayRenderer {
     _paintBierCluster(s, t, units, media, guide, eta, now) {
         const keep = s.bcKeepStrip !== false, L = bierCluster.layout(keep), st = this.bcState;
         const link = this.readerLink;
-        link.poll(now, true, s.bcAlerts !== false);
+        link.poll(now, true, s.bcAlerts !== false, true);
         const speed = typeof t.speedKmh === 'number' && isFinite(t.speedKmh) ? (t.speedKmh < 0.8 ? 0 : t.speedKmh) : null;
         const rpm = typeof t.rpm === 'number' && isFinite(t.rpm) ? t.rpm : 0;
         st.engineOn = st.engineOn ? rpm > 250 : rpm > 500;           // a little hysteresis, so the ring does not flicker
@@ -876,7 +876,9 @@ class OverlayRenderer {
             soc: num(t.soc), rangeE: num(t.erangeKm), rangeF: num(t.frangeKm), media: media && media.active ? media : null,
             eta: null,
         };
-        if (eta) {
+        const readerEta = link.eta(now);
+        if (readerEta) data.eta = readerEta;
+        else if (eta) {
             const mins = typeof eta.remainSec === 'number' && eta.remainSec > 0 ? Math.max(1, Math.round(eta.remainSec / 60)) : null;
             const km = typeof eta.remainMeters === 'number' && eta.remainMeters > 0 ? (units === 'imperial' ? (eta.remainMeters / 1609.344).toFixed(1) + ' mi' : (eta.remainMeters / 1000).toFixed(1).replace('.', ',') + ' km') : '';
             data.eta = { text: eta.text || '', remain: [mins !== null ? mins + ' min' : '', km].filter(Boolean).join(' \u00B7 ') };
@@ -900,9 +902,11 @@ class OverlayRenderer {
         const sp = data.speed === null ? -1 : Math.round(data.speed);
         draw('speed', [sp, limit, data.engineOn ? 1 : 0, Math.round(rpm / 25), data.hvKw === null ? 'x' : Math.round(data.hvKw)].join('|'), (cv) => bierCluster.paintSpeed(cv, data));
         const mk = media && media.active ? [media.title, media.artist, media.cover && media.cover.id, media.coverRev, typeof media.remainSec === 'number' ? Math.ceil(media.remainSec / 2) : -1].join('~') : '-';
-        draw('right', [mk, data.eta ? data.eta.text + data.eta.remain : '-', data.soc === null ? 'x' : Math.round(data.soc), data.rangeE === null ? 'x' : Math.round(data.rangeE), data.rangeF === null ? 'x' : Math.round(data.rangeF)].join('|'),
+        draw('right', [mk + (media && media.playing === false ? 'P' : ''), data.eta ? data.eta.text + data.eta.remain : '-', data.soc === null ? 'x' : Math.round(data.soc), data.rangeE === null ? 'x' : Math.round(data.rangeE), data.rangeF === null ? 'x' : Math.round(data.rangeF)].join('|'),
             (cv) => bierCluster.paintRight(cv, data, blitCoverArt));
-        draw('turn', guide ? [guide.dist, guide.unit, guide.road, guide.kind, guide.dir].join('|') : '-', (cv) => bierCluster.paintTurn(cv, guide, (c, g, x, y, sc, fg, bgc) => drawArrow(c, g, x, y, sc, fg, bgc)));
+        const readerTurn = link.turn(now);
+        const turn = readerTurn || (guide ? { guide, dist: (guide.dist ? String(guide.dist) : '--') + (guide.unit ? ' ' + guide.unit : ''), road: guide.road } : null);
+        draw('turn', turn ? [turn.kind, turn.exit, turn.dist, turn.road, turn.guide ? guide.kind + guide.dir : ''].join('|') : '-', (cv) => bierCluster.paintTurn(cv, turn, (c, g, x, y, sc, fg, bgc) => drawArrow(c, g, x, y, sc, fg, bgc)));
         draw('alert', alert ? alert.label + alert.distance : '-', (cv) => bierCluster.paintAlert(cv, alert));
         draw('temps', [temps.oil, temps.coolant, temps.batt, temps.outside, units].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join('|'), (cv) => bierCluster.paintTemps(cv, temps, units === 'imperial' ? 'F' : 'C'));
         this.lastSummary.bierCluster = { on: true, limit, engineOn: data.engineOn, reader: link.lastError || 'ok' };

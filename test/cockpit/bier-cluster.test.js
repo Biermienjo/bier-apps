@@ -86,10 +86,17 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
 {
     const { ReaderLink } = require(APP + '/reader_link');
     const asked = [];
-    const link = new ReaderLink({ request: (c) => { asked.push(c); return Promise.resolve(c === 'limit' ? { limit: { kmh: 50, at: 1000 } } : { alert: { kind: 'camera', distance: '300 m', at: 1000 } }); } });
-    link.poll(1000, true, true);
+    const answers = { start: { eta: { arrival: '02:01', duration: '19 min', distance: '26 km', at: 1000 }, turn: { kind: 'left', distance: '250 m', at: 1000 } },
+        limit: { limit: { kmh: 50, at: 1000 } }, alert: { alert: { kind: 'camera', distance: '300 m', at: 1000 } }, bier: { bier: true } };
+    const link = new ReaderLink({ request: (c) => { asked.push(c); return Promise.resolve(answers[c]); } });
+    link.poll(1000, true, true, true);
     setTimeout(() => {
-        assert.deepStrictEqual(asked, ['limit', 'alert']);
+        assert.deepStrictEqual(asked, ['start', 'limit', 'alert', 'bier'], 'it also tells Bier Route to leave the cluster to us');
+        assert.strictEqual(link.eta(2000).text, '02:01');
+        assert.strictEqual(link.eta(2000).remain, '19 min \u00B7 26 km');
+        assert.strictEqual(link.turn(2000).kind, 'left');
+        assert.strictEqual(link.turn(9000), null, 'a turn not seen for 6.5 s is gone');
+        assert.strictEqual(link.data.bier, true);
         assert.strictEqual(link.limit(2000), 50);
         assert.strictEqual(link.limit(7000), null, 'a limit not seen for 5.5 s is gone');
         assert.strictEqual(link.alert(2000).label, 'Flitser');

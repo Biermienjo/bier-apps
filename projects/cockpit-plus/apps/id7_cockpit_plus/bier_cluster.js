@@ -18,7 +18,7 @@ const RING = { cx: 300, cy: 290, speedR: 225, outerR: 272, a0: 225, sweep: 270 }
 const LAYERS = {
     bg: { x: 0, y: 0, w: 1920, h: 720, iw: 960, ih: 360 },
     speed: { x: 30, y: 70, w: 600, h: 590 },
-    right: { x: 1440, y: 30, w: 450, h: 626 },
+    right: { x: 1440, y: 100, w: 400, h: 560 },
     turn: { x: 760, y: 52, w: 420, h: 100 },
     alert: { x: 950, y: 466, w: 330, h: 64 },
     temps: { x: 690, y: 548, w: 540, h: 70 },
@@ -138,71 +138,119 @@ function fit(cv, text, maxW, size, opts) {
     return s;
 }
 
+/** A text that never leaves its box: smaller first, then cut with an ellipsis. */
+function fitText(cv, text, x, y, maxW, size, col, opts) {
+    let s = fit(cv, text, maxW, size, opts), str = String(text);
+    if (cv.textWidth(str, s, opts) > maxW) {
+        while (str.length > 1 && cv.textWidth(str + '…', s, opts) > maxW) str = str.slice(0, -1);
+        str += '…';
+    }
+    cv.text(str, x, y, s, col, opts);
+}
+
 /** A small ring meter: value fraction, a big number and a label under it. */
 function smallRing(cv, cx, cy, r, frac, col, value, label) {
     cv.arc(cx, cy, r - 5, r + 5, RING.a0, RING.a0 + RING.sweep, [255, 255, 255, 22], { round: true });
     if (frac !== null) glowArc(cv, cx, cy, r, 5, RING.a0, RING.a0 + RING.sweep * clamp(frac, 0, 1), col);
-    cv.text(value, cx, cy + 12, 34, COL.text, { font: 'bold', align: 'center', literal: true });
-    cv.text(label, cx, cy + r + 36, 24, COL.muted, { font: 'bold', align: 'center', literal: true });
+    cv.text(value, cx, cy + 12, 32, COL.text, { font: 'bold', align: 'center', literal: true });
+    cv.text(label, cx, cy + r + 34, 24, COL.muted, { font: 'bold', align: 'center', literal: true });
 }
 
-/** The right column: arrival, the music card with the album art, accu and range. blit(cv, x, y, cover, radius) draws the art. */
+/**
+ * The right column (its own layer at 1440, 100). The top right of the cluster is cut by the display's slanted corner
+ * (Nathan's photos, 2 Dec 2026: the visible edge runs from x 1593 at y 25 to x 1920 at y 215), so the arrival card is
+ * narrow and sits under y 118, and the music card starts at y 224. BMW's own parking-brake lamp sits at x ~1877.
+ */
 function paintRight(cv, st, blit) {
     cv.clear(COL.clear);
     const w = cv.w, text = BOLD;
     // arrival
-    cv.roundRect(0, 4, w, 72, 36, COL.card);
-    cv.strokeRoundRect(0, 4, w, 72, 36, 1.5, withA(COL.accent, 190));
+    cv.roundRect(0, 18, 290, 92, 28, COL.card);
+    cv.strokeRoundRect(0, 18, 290, 92, 28, 1.5, withA(COL.accent, 190));
     if (st.eta && (st.eta.text || st.eta.remain)) {
-        const main = st.eta.text || '--:--', rest = st.eta.remain || '';
-        cv.text(main, 30, 56, 40, COL.text, text);
-        if (rest) cv.text(rest, 30 + cv.textWidth(main, 40, text) + 24, 54, fit(cv, rest, w - 60 - cv.textWidth(main, 40, text) - 24, 30, text), COL.muted, text);
+        cv.text(st.eta.text || '--:--', 28, 68, 40, COL.text, text);
+        if (st.eta.remain) fitText(cv, st.eta.remain, 28, 98, 290 - 28 - 18, 26, COL.muted, text);
     } else {
-        cv.text('Geen route', 30, 55, 32, COL.muted, text);
+        cv.text('Geen route', 28, 74, 30, COL.muted, text);
     }
     // music card
-    const my = 104, mh = 330, m = st.media;
+    const my = 124, mh = 258, m = st.media;
     cv.roundRect(0, my, w, mh, 30, COL.card);
     cv.strokeRoundRect(0, my, w, mh, 30, 1.5, withA(COL.accent, 190));
-    const art = { x: 26, y: my + 26, s: 176 };
+    const art = { x: 22, y: my + 18, s: 176 };
     if (m && m.cover && m.cover.d && blit) blit(cv, art.x, art.y, m.cover, 22);
     else {
         cv.roundRect(art.x, art.y, art.s, art.s, 22, [45, 125, 255, 255]);
         cv.arc(art.x + 88, art.y + 88, 0, 46, 0, 360, [255, 255, 255, 60]);
         cv.text('♪', art.x + 88, art.y + 120, 96, [255, 255, 255, 255], { font: 'bold', align: 'center', literal: true });
     }
-    const tx = art.x + art.s + 24, tw = w - tx - 22;
+    const tx = art.x + art.s + 18, tw = w - tx - 16;
     const title = (m && m.title) || 'Geen muziek', artist = (m && m.artist) || '', album = (m && m.album) || '';
-    cv.text(title, tx, my + 78, fit(cv, title, tw, 34, text), COL.text, text);
-    if (artist) cv.text(artist, tx, my + 122, fit(cv, artist, tw, 28, text), COL.muted, text);
-    if (album) cv.text(album, tx, my + 160, fit(cv, album, tw, 24, text), withA(COL.muted, 200), text);
-    const by = my + mh - 62, bw = w - 52, f = m && m.totalSec > 0 ? clamp((m.totalSec - (m.remainSec || 0)) / m.totalSec, 0, 1) : 0;
-    cv.roundRect(26, by, bw, 10, 5, [255, 255, 255, 34]);
-    if (f > 0.01) cv.roundRect(26, by, Math.max(10, bw * f), 10, 5, COL.accent);
+    fitText(cv, title, tx, my + 62, tw, 30, COL.text, text);
+    if (artist) fitText(cv, artist, tx, my + 102, tw, 26, COL.muted, text);
+    if (album) fitText(cv, album, tx, my + 136, tw, 22, withA(COL.muted, 200), text);
+    const paused = Boolean(m && m.playing === false);
+    if (paused) {
+        cv.roundRect(tx, my + 154, Math.min(tw, 150), 34, 17, withA(COL.amber, 46));
+        cv.text('Gepauzeerd', tx + 14, my + 179, 22, COL.amber, text);
+    }
+    const by = my + 206, bw = w - 44, f = m && m.totalSec > 0 ? clamp((m.totalSec - (m.remainSec || 0)) / m.totalSec, 0, 1) : 0;
+    cv.roundRect(22, by, bw, 9, 4, [255, 255, 255, 34]);
+    if (f > 0.01) cv.roundRect(22, by, Math.max(9, bw * f), 9, 4, paused ? withA(COL.amber, 220) : COL.accent);
     if (m && m.totalSec > 0) {
         const el = Math.max(0, Math.round(m.totalSec - (m.remainSec || 0)));
-        cv.text(Math.floor(el / 60) + ':' + ('0' + (el % 60)).slice(-2), 26, by + 40, 24, COL.muted, text);
+        cv.text(Math.floor(el / 60) + ':' + ('0' + (el % 60)).slice(-2), 22, by + 34, 22, COL.muted, text);
         const tt = Math.round(m.totalSec);
-        cv.text(Math.floor(tt / 60) + ':' + ('0' + (tt % 60)).slice(-2), w - 26, by + 40, 24, COL.muted, { font: 'bold', align: 'right', literal: true });
+        cv.text(Math.floor(tt / 60) + ':' + ('0' + (tt % 60)).slice(-2), w - 22, by + 34, 22, COL.muted, { font: 'bold', align: 'right', literal: true });
     }
     // accu and range
-    const cy = 538;
-    smallRing(cv, 110, cy, 52, st.soc === null || st.soc === undefined ? null : st.soc / 100, COL.green, st.soc === null || st.soc === undefined ? '--' : Math.round(st.soc) + '%', st.rangeE ? 'Accu · ' + Math.round(st.rangeE) + ' km' : 'Accu');
-    smallRing(cv, 340, cy, 52, st.rangeF === null || st.rangeF === undefined ? null : st.rangeF / 650, COL.amber, st.rangeF === null || st.rangeF === undefined ? '--' : String(Math.round(st.rangeF)), 'km benzine');
+    const cy = 452;
+    smallRing(cv, 100, cy, 46, st.soc === null || st.soc === undefined ? null : st.soc / 100, COL.green, st.soc === null || st.soc === undefined ? '--' : Math.round(st.soc) + '%', st.rangeE ? 'Accu · ' + Math.round(st.rangeE) + ' km' : 'Accu');
+    smallRing(cv, 300, cy, 46, st.rangeF === null || st.rangeF === undefined ? null : st.rangeF / 650, COL.amber, st.rangeF === null || st.rangeF === undefined ? '--' : String(Math.round(st.rangeF)), 'km benzine');
 }
 
-/** The turn pill above the map: arrow, distance, street. drawArrow(cv, guide, cx, cy, scale, fg, bg) is the renderer's own. */
-function paintTurn(cv, guide, drawArrow) {
+/** A turn icon drawn here: kinds as Bier Route's reader names them (left, right, straight, fork-left/right, roundabout, ...). */
+function turnIcon(cv, turn, cx, cy, sc) {
+    const fg = [244, 248, 255, 255], dim = [108, 126, 150, 255], k = sc || 1, kind = turn.kind || 'other';
+    const head = (x, y, dx, dy) => {       // an arrow head at (x, y) pointing along (dx, dy)
+        const px = -dy, py = dx, L = 15 * k, W = 11 * k;
+        cv.convex([[x + dx * L, y + dy * L], [x + px * W, y + py * W], [x - px * W, y - py * W]], fg);
+    };
+    const bend = (dir) => {                 // up, then to a side
+        cv.polyline([[cx, cy + 30 * k], [cx, cy - 4 * k], [cx + dir * 22 * k, cy - 24 * k]], 8 * k, fg);
+        head(cx + dir * 22 * k, cy - 24 * k, dir * 0.64, -0.77);
+    };
+    if (kind === 'left') bend(-1);
+    else if (kind === 'right') bend(1);
+    else if (kind === 'fork-left' || kind === 'fork-right') {
+        const dir = kind === 'fork-left' ? -1 : 1;
+        cv.polyline([[cx - dir * 6 * k, cy + 30 * k], [cx - dir * 6 * k, cy - 2 * k], [cx + dir * 16 * k, cy - 24 * k]], 8 * k, fg);
+        head(cx + dir * 16 * k, cy - 24 * k, dir * 0.64, -0.77);
+        cv.polyline([[cx - dir * 6 * k, cy - 2 * k], [cx - dir * 12 * k, cy - 22 * k]], 5 * k, dim);
+    } else if (kind === 'roundabout') {
+        cv.arc(cx, cy - 4 * k, 15 * k, 23 * k, 0, 360, dim);
+        cv.polyline([[cx, cy + 30 * k], [cx, cy + 16 * k]], 7 * k, fg);
+        cv.arc(cx, cy - 4 * k, 15 * k, 23 * k, 20, 140, fg);
+        if (turn.exit) cv.text(String(turn.exit), cx, cy + 6 * k, 22 * k, fg, { font: 'bold', align: 'center', literal: true });
+    } else {
+        cv.polyline([[cx, cy + 30 * k], [cx, cy - 16 * k]], 8 * k, fg);
+        head(cx, cy - 16 * k, 0, -1);
+    }
+}
+
+/** The turn pill above the map: icon, distance, street. turn = { kind, exit, dist, road, guide }; guide uses the renderer's own arrow. */
+function paintTurn(cv, turn, drawArrow) {
     cv.clear(COL.clear);
-    if (!guide) return false;
+    if (!turn) return false;
     const w = cv.w, h = cv.h;
     cv.roundRect(0, 4, w, h - 8, (h - 8) / 2, COL.card);
     cv.strokeRoundRect(0, 4, w, h - 8, (h - 8) / 2, 1.5, withA(COL.accent, 220));
-    if (drawArrow) drawArrow(cv, guide, 58, h / 2, 0.8, [244, 248, 255, 255], [108, 126, 150, 225]);
-    const dist = (guide.dist ? String(guide.dist) : '--') + (guide.unit ? ' ' + guide.unit : '');
-    cv.text(dist, 112, 52, 40, COL.text, BOLD);
-    const road = (guide.road && String(guide.road).trim()) || '';
-    if (road) cv.text(road, 112, 82, fit(cv, road, w - 112 - 24, 24, BOLD), COL.muted, BOLD);
+    if (turn.guide && drawArrow) drawArrow(cv, turn.guide, 58, h / 2, 0.8, [244, 248, 255, 255], [108, 126, 150, 225]);
+    else turnIcon(cv, turn, 58, h / 2 + 2, 0.9);
+    const dist = turn.dist || '--';
+    cv.text(dist, 112, turn.road ? 52 : 62, 40, COL.text, BOLD);
+    const road = turn.road ? String(turn.road).trim() : '';
+    if (road) fitText(cv, road, 112, 82, w - 112 - 24, 24, COL.muted, BOLD);
     return true;
 }
 

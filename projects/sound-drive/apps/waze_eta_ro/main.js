@@ -312,7 +312,7 @@ function background({ app, settings, signals, log }) {
         const sample = preview.current();
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
-            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
+            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && !(data.bier === true && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
             if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
             if (value) values.set(part, value);
         }

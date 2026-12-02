@@ -58,6 +58,25 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     a.set(stepped, 0, 0, 60, bc.COL.accent);
     b.set(direct, 0, 0, 60, bc.COL.accent);
     assert.ok(Buffer.from(stepped.d.buffer).equals(Buffer.from(direct.d.buffer)), 'up and down again leaves nothing behind');
+    // many random steps end in the same picture as drawing once (round ends leave no marks)
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const walk = new bc.RingPainter(Canvas, W, H), walked = new Canvas(W, H);
+    let rect2 = null;
+    for (let i = 0; i < 80; i++) {
+        const lo = i % 3 ? 135 - random() * 130 : 0, hi = lo + (i % 7 ? random() * 135 : random() * 8);
+        walk.set(walked, 1, lo, hi, i % 11 < 5 ? bc.COL.accent : bc.COL.green);
+    }
+    walk.set(walked, 1, 0, 90, bc.COL.accent);
+    const once = new bc.RingPainter(Canvas, W, H), onceCv = new Canvas(W, H);
+    once.set(onceCv, 1, 0, 90, bc.COL.accent);
+    assert.ok(Buffer.from(walked.d.buffer).equals(Buffer.from(onceCv.d.buffer)), 'no marks left after many steps');
+    rect2 = once.set(onceCv, 1, 0, 93, bc.COL.accent);
+    assert.ok(rect2.w * rect2.h < 6000, 'a step with round ends is still small: ' + JSON.stringify(rect2));
+    // round end: a pixel just before the start of the ring is painted
+    const rad = (bc.RING.a0 - 0.6) * Math.PI / 180;
+    const px = Math.floor(bc.RING.cx + Math.sin(rad) * bc.RING.outerR), py = Math.floor(bc.RING.cy - Math.cos(rad) * bc.RING.outerR);
+    assert.ok(onceCv.d[(py * W + px) * 4 + 3] > 100, 'the ring has a round end');
     const motion = new bc.RingMotion(), to = bc.ringTargets({ speed: 130, engineOn: false, hvKw: -50, maxKw: 100 });
     const first = motion.step(to, 40);
     assert.ok(first[0].hi > 0 && first[0].hi < to[0].hi, 'eases towards the target');
@@ -88,7 +107,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     const paint = (t) => { r._paintBierCluster({}, Object.assign({ speedKmh: 87 }, t), 'metric', { active: true, title: 'T', artist: 'A', totalSec: 200, remainSec: 100 }, null, { text: '22:54', remainSec: 840, remainMeters: 9200 }, Date.now()); };
     paint({ rpm: 0, hvKw: 18, soc: 46, frangeKm: 410 });
     assert.strictEqual(r.bcState.engineOn, false, 'electric: the Power ring');
-    ['bc_bg', 'bc_rings', 'bc_speed', 'bc_right', 'bc_turn', 'bc_alert', 'bc_temps'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
+    ['bc_bg', 'bc_rings', 'bc_num', 'bc_speed', 'bc_right', 'bc_turn', 'bc_alert', 'bc_temps'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
     assert.strictEqual(r.layers.bc_bg.cv.w, 960, 'the background is half size');
     assert.strictEqual(images.find((i) => i.iw === 960).w, 1920, 'shown at full size');
     assert.strictEqual(r.layers.bc_alert.visible, false, 'no alert, no chip');

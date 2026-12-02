@@ -19,6 +19,7 @@ const LAYERS = {
     bg: { x: 0, y: 0, w: 1920, h: 720, iw: 960, ih: 360 },
     rings: { x: 30, y: 70, w: 600, h: 500 },
     speed: { x: 30, y: 70, w: 600, h: 590 },
+    num: { x: 160, y: 262, w: 340, h: 188 },             // the big speed number, so it can change at once
     right: { x: 1440, y: 100, w: 400, h: 560 },
     turn: { x: 760, y: 52, w: 420, h: 100 },
     alert: { x: 950, y: 466, w: 330, h: 64 },
@@ -161,31 +162,89 @@ class RingPainter {
         return cv.d;
     }
 
+    /** The template's colour at 0, 1, 2 ... px from the middle of the band: what a round end looks like. */
+    _profile(i, col) {
+        const src = this._template(i, col), { r, w } = RING_BANDS[i], out = [];
+        for (let d = 0; d <= Math.ceil(w * 1.4); d++) {
+            const o = ((Math.floor(RING.cy - r - d)) * this.w + RING.cx) * 4;
+            out.push([src[o], src[o + 1], src[o + 2], src[o + 3]]);
+        }
+        return out;
+    }
+
+    /** The pixels of a round end at angle `end`: those within reach of its middle and outside lo..hi. */
+    _cap(i, end, lo, hi, each) {
+        const { r, w } = RING_BANDS[i], reach = Math.ceil(w * 1.4), rad = (RING.a0 + end) * Math.PI / 180;
+        const tx = RING.cx + Math.sin(rad) * r, ty = RING.cy - Math.cos(rad) * r;
+        for (let y = Math.max(0, Math.floor(ty - reach)); y <= Math.min(this.h - 1, Math.ceil(ty + reach)); y++) {
+            for (let x = Math.max(0, Math.floor(tx - reach)); x <= Math.min(this.w - 1, Math.ceil(tx + reach)); x++) {
+                const dist = Math.round(Math.hypot(x + 0.5 - tx, y + 0.5 - ty));
+                if (dist > reach) continue;
+                const t = (Math.atan2(x + 0.5 - RING.cx, RING.cy - y - 0.5) * 180 / Math.PI - RING.a0 + 720) % 360;
+                const radial = Math.abs(Math.hypot(x + 0.5 - RING.cx, y + 0.5 - RING.cy) - r);
+                if (t >= lo && t < hi && t <= RING.sweep && radial <= w * 1.4 + 1) continue;     // the band itself (as listed)
+                each(x, y, dist);
+            }
+        }
+    }
+
     /** Move ring i to lo..hi in this colour on cv. Returns the changed rectangle, or null. */
     set(cv, i, lo, hi, col) {
         const was = this.drawn[i], name = col.join(','), band = this.bands[i];
+        if (was.col === name && was.lo === lo && was.hi === hi) return null;
+        const src = this._template(i, col), d = cv.d;
+        let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
+        const put = (o, x, y, r, g, b, a) => {
+            if (d[o] === r && d[o + 1] === g && d[o + 2] === b && d[o + 3] === a) return;
+            d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        };
+        // an end that did not move keeps its round cap; a short arc's two caps overlap, so both are redone
+        const redo = was.col !== name || hi - lo < 20 || was.hi - was.lo < 20;
+        const ends = ['lo', 'hi'].filter((end) => redo || was[end] !== (end === 'lo' ? lo : hi));
+        const next = { lo, hi };
+        // where the old caps were: back to nothing (the band pass below fills what the new arc covers)
+        const old = new Map();
+        if (was.hi - was.lo >= 0.5) {
+            ends.forEach((end) => this._cap(i, was[end], was.lo, was.hi, (x, y) => {
+                const o = (y * this.w + x) * 4;
+                old.set(o, [x, y, d[o], d[o + 1], d[o + 2], d[o + 3]]);
+                d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0;
+            }));
+        }
         const ranges = was.col === name
             ? [[Math.min(lo, was.lo), Math.max(lo, was.lo)], [Math.min(hi, was.hi), Math.max(hi, was.hi)]]
             : [[Math.min(lo, was.lo), Math.max(hi, was.hi)]];
         this.drawn[i] = { lo, hi, col: name };
-        const src = this._template(i, col), d = cv.d;
-        let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
         for (const [from, to] of ranges) {
             if (to <= from) continue;
             let a = 0, b = band.t.length;
             while (a < b) { const m = (a + b) >> 1; if (band.t[m] < from) a = m + 1; else b = m; }
             for (let k = a; k < band.t.length && band.t[k] <= to; k++) {
-                const o = band.at[k], on = band.t[k] >= lo && band.t[k] < hi;
-                const r = on ? src[o] : 0, g = on ? src[o + 1] : 0, bl = on ? src[o + 2] : 0, al = on ? src[o + 3] : 0;
-                if (d[o] === r && d[o + 1] === g && d[o + 2] === bl && d[o + 3] === al) continue;
-                d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = al;
-                const x = band.x[k], y = band.y[k];
-                if (x < x0) x0 = x;
-                if (x > x1) x1 = x;
-                if (y < y0) y0 = y;
-                if (y > y1) y1 = y;
+                const o = band.at[k];
+                if (band.t[k] >= lo && band.t[k] < hi) put(o, band.x[k], band.y[k], src[o], src[o + 1], src[o + 2], src[o + 3]);
+                else put(o, band.x[k], band.y[k], 0, 0, 0, 0);
             }
         }
+        if (hi - lo >= 0.5) {
+            const profile = this._profile(i, col);
+            ends.forEach((end) => this._cap(i, next[end], lo, hi, (x, y, dist) => {
+                const o = (y * this.w + x) * 4, p = profile[dist];
+                if (p[3] <= d[o + 3]) return;
+                const before = old.get(o);
+                if (before) { d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2]; d[o + 3] = p[3]; } else put(o, x, y, p[0], p[1], p[2], p[3]);
+            }));
+        }
+        old.forEach(([x, y, r, g, b, a], o) => {
+            if (d[o] === r && d[o + 1] === g && d[o + 2] === b && d[o + 3] === a) return;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        });
         return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
     }
 }
@@ -204,14 +263,19 @@ class RingMotion {
     }
 }
 
-/** The speed, the RPM or Power words and the limit sign (the rings are their own layer, see RingPainter). */
+/** The big speed number, in its own layer (it sits where paintSpeed leaves room). */
+function paintNumber(cv, speed, over) {
+    cv.clear(COL.clear);
+    const x = LAYERS.speed.x + RING.cx - LAYERS.num.x, y = LAYERS.speed.y + RING.cy + 76 - LAYERS.num.y;
+    cv.text(speed === null ? '--' : String(speed), x, y, 210, over ? COL.red : COL.text, { font: 'bold', align: 'center', literal: true });
+}
+
+/** The words under the speed, the RPM or Power words and the limit sign (the rings are their own layer, see RingPainter). */
 function paintSpeed(cv, st) {
     cv.clear(COL.clear);
     const { cx, cy } = RING;
     const speed = st.speed === null || st.speed === undefined ? null : Math.round(st.speed);
     const over = st.limit !== null && st.limit !== undefined && speed !== null && speed > st.limit;
-    const txt = speed === null ? '--' : String(speed);
-    cv.text(txt, cx, cy + 76, 210, over ? COL.red : COL.text, { font: 'bold', align: 'center', literal: true });
     cv.text('km/u', cx, cy + 122, 38, COL.muted, { font: 'bold', align: 'center', literal: true });
     if (st.engineOn) {
         cv.text(Math.round((st.rpm || 0) / 10) * 10 + ' rpm', cx, cy + 166, 36, COL.rpm, { font: 'bold', align: 'center', literal: true });
@@ -381,4 +445,4 @@ function paintTemps(cv, temps, units) {
     return true;
 }
 
-module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, RingPainter, RingMotion, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };
+module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, RingPainter, RingMotion, paintNumber, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };

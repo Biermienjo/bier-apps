@@ -891,6 +891,17 @@ class OverlayRenderer {
         const live = (typeof this.bcLive === 'function' && this.bcLive()) || {};
         const pick = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
         const speed = pick(live.speedKmh, data.speed);
+        const shown = speed === null ? null : Math.round(speed < 0.8 ? 0 : speed);
+        const num = this.layers.bc_num;
+        if (num) {
+            const over = typeof data.limit === 'number' && shown !== null && shown > data.limit;
+            const key = shown + (over ? '!' : '');
+            if (num._bcKey !== key || (this.cr && !num.prevBuf)) {
+                bierCluster.paintNumber(num.cv, shown, over);
+                num._bcKey = key;
+                this._upload('bc_num');
+            }
+        }
         const targets = bierCluster.ringTargets(Object.assign({}, data, {
             speed: speed !== null && speed < 0.8 ? 0 : speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw),
         }));
@@ -954,8 +965,10 @@ class OverlayRenderer {
             rings.cv.clear([0, 0, 0, 0]);
         }
         this._bcData = data;
+        get('num');
         this._bcFrame(now);
         show('rings', true);
+        show('num', true);
         if (!this._bcTimer) {
             this._bcTimer = setInterval(() => {
                 try { this._bcFrame(Date.now()); } catch (e) { this._stopBcFrames(); this.log.warn('ring frame: ' + (e.message || e)); }

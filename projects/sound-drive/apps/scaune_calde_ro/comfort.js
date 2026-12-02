@@ -13,6 +13,7 @@ const { SIDES, createLink } = require('./seat_link');
 const { SeatMover, MOTORS } = require('./seat_mover');
 const { SeatHeat } = require('./seat_heat');
 const { EasyExit } = require('./easy_exit');
+const { DscBrake } = require('./brake_dsc');
 
 const DRIVING = [8, 10, 12];           // drive readiness being set up, READY, being ended: the car may move
 const SPEED_FRESH_MS = 2500;
@@ -49,7 +50,7 @@ function createComfort(o) {
     const now = o.now || Date.now;
     let condition, speed, speedAt = 0, outdoor = null, tempAt = 0, stopped = false;
     let readyLeftAt = 0, doorOpen = null, lastBrake;          // 0.5.3: easy exit
-    let linkTryAt = 0, prepareAt = 0;
+    let linkTryAt = 0, prepareAt = 0, dsc = null, watchUntil = 0;
     let armed = o.marker.load();
     let cold = null, coldResult = 'waiting for a cold start';
     const answers = {};
@@ -84,7 +85,7 @@ function createComfort(o) {
                         load: () => memory.exit || null,
                         save: (v) => { if (v) memory.exit = v; else delete memory.exit; saveMemory(); },
                     } });
-                if (lastBrake !== undefined) exit.brake(lastBrake);
+                dsc = new DscBrake(link, { now });
                 return true;
             }).catch((e) => { linkError = String(e && e.message || e); linking = null; return false; });
         }
@@ -110,6 +111,10 @@ function createComfort(o) {
         if (mv.busy() || mv.info.ok || (prepareAt && now() - prepareAt < 5000)) return;
         prepareAt = probeAt.driver = now();
         await mv.probe();
+    }
+
+    function brakeText() {
+        return (dsc ? dsc.text() : 'DSC not asked yet') + '  (signal: ' + (lastBrake === undefined ? 'not seen' : String(lastBrake)) + ')';
     }
 
     // ---- the cold start (Bier Heat's rule) ----
@@ -171,7 +176,10 @@ function createComfort(o) {
             if (open === true || open === false) doorOpen = open;
             if (exit) exit.door(open); else if (open !== null) ensure().then(() => exit && exit.door(open));
         },
-        observeBrake(raw) { lastBrake = raw; if (exit) exit.brake(raw); },
+        /** statusBrakingDriver: shown, and used only while the DSC gives nothing (0.5.4). */
+        observeBrake(raw) { lastBrake = raw; if (exit && !(dsc && dsc.pressed() !== null)) exit.brake(raw); },
+        /** The Exit page is open: the DSC's brake is read for it (shown live). */
+        watchBrake() { watchUntil = now() + 3000; if (!link && settings.get('easyExit') === true) ensure(); },
         /** Whether the speed should be asked for now (it is only sent when it changes). */
         needsSpeed() { return DRIVING.indexOf(condition) >= 0 && now() - speedAt >= 1000; },
         standstill, probe, ensure,
@@ -232,6 +240,12 @@ function createComfort(o) {
                 if (!link && t - linkTryAt >= 30000) { linkTryAt = t; ensure(); }
                 if (link && condition === 10 && !movers.driver.info.ok && t - (prepareAt || -1e9) >= 30000) await prepareDriver();
             }
+            // 0.5.4: the brake from the DSC while easy exit waits for it, or while the Exit page shows it; not while a seat
+            // move runs (its reads share the line with the move's)
+            if (dsc && exit && (exit.wantsBrake() || t < watchUntil) && !movers.driver.busy()) {
+                const p = await dsc.poll();
+                if (p !== null) exit.brake(p ? 1 : 0);
+            }
             if (exit) await exit.tick();
             if (heat && t - heatAt >= 1000) { heatAt = t; await heat.tick(ready()); }
         },
@@ -255,7 +269,7 @@ function createComfort(o) {
             return {
                 outdoor, ready: ready(), standstill: standstill(), condition, coldResult, linkError,
                 driver: seat('driver'), passenger: seat('passenger'),
-                exit: exit ? { state: exit.state, status: exit.status, door: exit.doorOpen, brake: exit.brakeText() } : { state: 'idle', status: '', door: doorOpen, brake: 'not seen' },
+                exit: exit ? { state: exit.state, status: exit.status, door: exit.doorOpen, brake: brakeText() } : { state: 'idle', status: '', door: doorOpen, brake: brakeText() },
                 answers: Object.assign({}, answers),
             };
         },

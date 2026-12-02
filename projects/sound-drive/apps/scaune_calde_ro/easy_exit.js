@@ -13,6 +13,8 @@
  *  - Where the seat was is saved, so a restart of the head unit while the car is parked does not leave the seat back.
  *  - Only while the car stands still, with the forward / back motor usable; nothing when the seat is already that far
  *    back or another seat move runs. Moved by hand in between (more than 15 counts): it stays as the driver set it.
+ *  - 0.5.4: the brake comes from the DSC (brake_dsc.js, fed in as 0 / 1) where it answers; this car never sent
+ *    statusBrakingDriver. Not known yet when the seat goes back: the first reading after it must be released.
  *  - The brake (statusBrakingDriver): 0 or a "not pressed" name is released; any other valid value that differs from the
  *    released one, held for 0.1 s, is a press. A foot already on the brake when the seat went back must come off first.
  */
@@ -71,11 +73,13 @@ class EasyExit {
         this.wantAt = null;             // a return waiting to be done
         this.wantBy = '';
         this.busy = false;
+        this.activeAt = this.now();     // the last door, condition or seat event: the DSC is asked for a while after it
         this._restore();
     }
 
     /** The driver's door: true open, false closed, null unknown. */
     door(open) {
+        if (open !== this.doorOpen) this.activeAt = this.now();
         if (open === true && this.doorOpen !== true) {
             if (this.afterDrive()) this.doorAt = this.now();
             else if (this.state === 'idle') this.status = 'door opened, not after a drive: nothing';
@@ -85,6 +89,7 @@ class EasyExit {
 
     /** The car's condition changed (VehicleCondition numbers): started again while the seat is back -> it comes back. */
     condition(next, prev) {
+        this.activeAt = this.now();
         if (this.state === 'out' && (next === 8 || next === 10) && DRIVING.indexOf(prev) < 0) this.startedAt = this.now();
     }
 
@@ -104,6 +109,11 @@ class EasyExit {
     }
 
     _pressed() { return this.pressedSince !== null && this.now() - this.pressedSince >= BRAKE_CONFIRM_MS; }
+
+    /** Whether the brake is wanted now: a door opening waits, the seat is back (until 15 min after the last event). */
+    wantsBrake() {
+        return this.doorAt !== null || this.state === 'going back' || (this.state === 'out' && this.now() - this.activeAt < 15 * 60000);
+    }
 
     /** For the Exit page: what the brake reads. */
     brakeText() {
@@ -147,7 +157,7 @@ class EasyExit {
             if (pos[0] - target < 10) { this.status = 'the seat is already back'; return; }
             this.home = pos[0];
             this.brakeRest = this.brakeNow !== null && brakingOf(this.brakeNow) !== true ? this.brakeNow : null;
-            this.needRelease = this.brakeNow !== null && brakingOf(this.brakeNow) === true;
+            this.needRelease = this.brakeNow === null || brakingOf(this.brakeNow) === true;
             this.pressedSince = null; this.startedAt = null; this.wantAt = null;
             this.state = 'going back';
             this.status = 'going back for getting out';
@@ -156,6 +166,7 @@ class EasyExit {
             const after = await this.mover.positions();
             this.outAt = after ? after[0] : target;
             this.state = 'out';
+            this.activeAt = this.now();
             this.status = 'back; brake or start brings it forward';
             this._save();
             return;

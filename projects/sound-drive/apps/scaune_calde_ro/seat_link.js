@@ -12,6 +12,9 @@
  *   2E D7 14 <level 0-3> 00 00 00 00 00 00                                    seat heating level
  * Everything else is refused here, before it reaches the car (never the workshop modes, never a reset of the learned
  * positions: D719, DAFC, routines A703 / 4006, D72C, heating action 254).
+ *
+ * 0.5.4: also reads (never writes) the DSC (0x29) for easy exit's brake: brake pressure DBE5 / DB29 and pedal travel
+ * DBF5 (identifiers as Bier Cockpit's brake indicator reads them).
  */
 
 const MODULES = { driver: 0x6D, passenger: 0x6E };
@@ -22,6 +25,8 @@ const DID = {
 };
 const READABLE = Object.keys(DID).map((k) => DID[k][0] * 256 + DID[k][1]);
 const MOVE = 0xD708, HEAT = 0xD714;
+const DSC = 0x29;
+const DSC_READABLE = [0xDBE5, 0xDB29, 0xDBF5];
 const ACTION = { stop: 0, plus: 1, minus: 2 };
 
 /** Whether this write may go to the car at all. data = the bytes after 2E. */
@@ -35,8 +40,10 @@ function allowedWrite(address, data) {
 }
 
 function allowedRead(address, data) {
+    if (!Array.isArray(data) || data.length !== 2) return false;
+    if (address === DSC) return DSC_READABLE.indexOf(data[0] * 256 + data[1]) >= 0;
     if (address !== MODULES.driver && address !== MODULES.passenger) return false;
-    return Array.isArray(data) && data.length === 2 && READABLE.indexOf(data[0] * 256 + data[1]) >= 0;
+    return READABLE.indexOf(data[0] * 256 + data[1]) >= 0;
 }
 
 const hex = (u) => (u ? Array.prototype.map.call(u, (v) => ('0' + v.toString(16)).slice(-2)).join(' ').toUpperCase() : 'no answer');
@@ -57,12 +64,12 @@ function createLink(diag, replyTo, heard) {
         }
     }
     return {
-        /** The data after 62 <DID>, or null (no answer, a refusal, or a DID the gate does not let out). */
+        /** The data after 62 <DID>, or null (no answer, a refusal, or a DID the gate does not let out). side 'dsc': the DSC. */
         read(side, did) {
-            const address = MODULES[side];
+            const address = side === 'dsc' ? DSC : MODULES[side];
             if (!allowedRead(address, did)) return Promise.resolve(null);
             return queue(async () => {
-                const u = await request(address, 0x22, did, 1200);
+                const u = await request(address, 0x22, did, side === 'dsc' ? 400 : 1200);
                 if (heard) heard(side + ' ' + hex(did), hex(u));
                 return u && u[0] === 0x62 && u[1] === did[0] && u[2] === did[1] ? u.slice(3) : null;
             });
@@ -84,4 +91,4 @@ function createLink(diag, replyTo, heard) {
     };
 }
 
-module.exports = { MODULES, SIDES, DID, ACTION, allowedWrite, allowedRead, createLink, hex };
+module.exports = { MODULES, DSC, SIDES, DID, ACTION, allowedWrite, allowedRead, createLink, hex };

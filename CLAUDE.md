@@ -506,3 +506,10 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   `seat-memory.json` (`exit`), so a head-unit restart while parked still brings it back. The Exit page shows the brake.
 - Unverified: whether statusBrakingDriver is sent with the car off (Cockpit's upstream notes it stayed false while
   braking on a G30). If the brake does not bring it back, the start does; ask Nathan what the Exit page's "Brake" says.
+- 0.5.4 (car, Dec 2026): the Exit page said "Brake: not seen" with the car off and on: this car never sends
+  StabilizationManagement.statusBrakingDriver to the app. The brake is now read from the DSC (0x29, read only, the gate
+  allows DBE5 / DB29 / DBF5 only): master cylinder pressure >= 3 bar or pedal travel 4 mm past its least, every
+  ~250 ms while a door opening waits, while the seat is back (up to 15 min after the last door / condition event) and
+  while the Exit page is open (`brake_dsc.js`). Not while a seat move runs. The Exit page shows "pressed / released,
+  bar, mm" or "DSC no answer", then the signal's raw value. Unknown: whether the DSC answers with the car off; if not,
+  the start still brings the seat back.

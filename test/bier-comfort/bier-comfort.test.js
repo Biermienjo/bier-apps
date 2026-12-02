@@ -1,5 +1,5 @@
 'use strict';
-// Bier Comfort (0.5.3, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
+// Bier Comfort (0.5.4, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
 // From the repo root: node test/bier-comfort/bier-comfort.test.js
 const assert = require('assert');
 const path = require('path');
@@ -8,13 +8,15 @@ const { allowedWrite, allowedRead, createLink } = require(APP + '/seat_link');
 const { SeatMover, PLUS, MINUS, EDGE, CLOSE } = require(APP + '/seat_mover');
 const { SeatHeat, RESEND_MS } = require(APP + '/seat_heat');
 const { EasyExit, driverDoorOpen, COUNTS_PER_CM } = require(APP + '/easy_exit');
+const { DscBrake, pressureOf, travelOf } = require(APP + '/brake_dsc');
 const { createComfort } = require(APP + '/comfort');
 
 // ---- a virtual clock and a stand-in seat module (the facts in seat_mover.js / seat_heat.js) ----
 function world(opts) {
     const o = Object.assign({ fitted: [1, 1, 1, 1, 1, 0, 0, 0], plus: [0x8000 + 520, 0x8000 + 118, 0x8000 + 52, 0x8000 + 100, 0x8000 + 132],
         minus: [0x8000 - 18, 0x8000 - 360, 0x8000 - 1450, 0x8000 - 110, 0x8000 - 112], rate: 40 }, opts || {});
-    const w = { t: 0, sent: [], silent: false, inverted: false, switches: 0, init: 1, heat: 0, heatAt: 0, refuseHeat: false };
+    const w = { t: 0, sent: [], silent: false, inverted: false, switches: 0, init: 1, heat: 0, heatAt: 0, refuseHeat: false,
+        dscSilent: false, brakeBar: 0, pedalMm: 12 };
     w.pos = [0x8000 + 200, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000];
     w.run = null;                    // { m, dir }
     const advance = (ms) => {
@@ -36,8 +38,14 @@ function world(opts) {
         physical(address, sid, data, timeoutMs, accept) {
             w.sent.push([address, sid].concat(data));
             advance(20);
-            if (w.silent) { advance(timeoutMs); return Promise.resolve(null); }
+            if (w.silent || (address === 0x29 && w.dscSilent)) { advance(timeoutMs); return Promise.resolve(null); }
             const did = data[0] * 256 + data[1];
+            if (address === 0x29) {             // the DSC: brake pressure (0.1 bar) and pedal travel (0.01 mm)
+                const body = did === 0xDBE5 ? [...u16(w.brakeBar * 10), ...u16(w.brakeBar * 10), 0, 0, 0, 0, 0, 0, 0, 0]
+                    : did === 0xDBF5 ? [...u16(w.pedalMm * 100), 0, 0, 0, 0, 0, 0] : null;
+                const reply = body ? [0x62, data[0], data[1]].concat(body) : [0x7F, 0x22, 0x31];
+                return Promise.resolve(!accept || accept(reply) ? reply : null);
+            }
             let reply = null;
             if (sid === 0x22) {
                 let body = null;
@@ -75,12 +83,14 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         [0x40, [0xD7, 0x08, 0, 1, 100]], [0x6D, [0xD7, 0x08, 5, 1, 100]], [0x6D, [0xD7, 0x08, 0, 3, 100]], [0x6D, [0xD7, 0x08, 0, 1, 0]],
         [0x6D, [0xD7, 0x2C, 0, 0]], [0x6D, [0xA7, 0x03]]].forEach(([a, d]) => assert.ok(!allowedWrite(a, d), 'refused: ' + a.toString(16) + ' ' + JSON.stringify(d)));
     assert.ok(allowedRead(0x6D, [0xD7, 0x04]) && !allowedRead(0x6D, [0xD7, 0x19]) && !allowedRead(0x40, [0xE4, 0x32]));
+    assert.ok(allowedRead(0x29, [0xDB, 0xE5]) && allowedRead(0x29, [0xDB, 0xF5]) && !allowedRead(0x29, [0xD7, 0x02]), 'the DSC: only its brake readings');
+    assert.ok(!allowedWrite(0x29, [0xDB, 0xE5, 0]), 'nothing is ever written to the DSC');
     {
         const w = world();
         assert.strictEqual(await w.link.write('driver', [0xD7, 0x19, 0]), false);
         assert.strictEqual(w.sent.length, 0, 'a blocked write never reaches the car');
     }
-    console.log('ok   gate: only D708 moves and D714 levels 0-3, only to 0x6D / 0x6E');
+    console.log('ok   gate: only D708 moves and D714 levels 0-3, only to 0x6D / 0x6E; the DSC read only');
 
     // 2. probe: usable motors; not fitted; end stops or counters that are not plausible leave a motor alone
     {
@@ -350,16 +360,59 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.ok(home - w.pos[0] >= 5 * COUNTS_PER_CM - CLOSE - 2);
         assert.ok(mem.exit && mem.exit.home === home, 'saved');
         c.observeCondition(12); c.observeCondition(5); c.observeDoor(false);
-        await w.sleep(60000); await c.tick();
-        c.observeBrake(1);
+        for (let i = 0; i < 4; i++) { await w.sleep(15000); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'out', 'released brake: stays back');
+        assert.ok(/released, 0\.0 bar/.test(c.snapshot().exit.brake), c.snapshot().exit.brake);
+        c.observeBrake(1);                                       // statusBrakingDriver is ignored while the DSC answers
+        w.brakeBar = 25; w.pedalMm = 30;                         // the foot on the brake, the car still off
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
         assert.strictEqual(c.snapshot().exit.state, 'idle', JSON.stringify(c.snapshot().exit));
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home: ' + (w.pos[0] - home));
         assert.ok(!mem.exit, 'nothing saved any more');
         // getting in (the car was not driven in the last minute): the door does nothing
-        c.observeBrake(0); c.observeDoor(true);
+        w.brakeBar = 0; w.pedalMm = 12; c.observeBrake(0); c.observeDoor(true);
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
         assert.strictEqual(c.snapshot().exit.state, 'idle');
+        assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2);
+    }
+    {
+        // the DSC's readings, and what happens when it does not answer
+        assert.strictEqual(pressureOf(0xDBE5, [0, 30, 0, 50]), 5);
+        assert.strictEqual(pressureOf(0xDB29, [0x7F, 0xFF]), null);
+        assert.strictEqual(travelOf([0x0B, 0xB8]), 30);
+        const w = world();
+        const d = new DscBrake(w.link, { now: w.now });
+        assert.strictEqual(await d.poll(), false);
+        w.brakeBar = 4; assert.strictEqual(await d.poll(), true, '4 bar: pressed');
+        w.brakeBar = 0; w.pedalMm = 17; assert.strictEqual(await d.poll(), true, 'the pedal 5 mm down: pressed');
+        w.pedalMm = 12; assert.strictEqual(await d.poll(), false);
+        w.dscSilent = true;
+        for (let i = 0; i < 4; i++) await d.poll();
+        await w.sleep(1100);
+        assert.strictEqual(d.pressed(), null);
+        assert.ok(/no answer/.test(d.text()), d.text());
+        const before = w.sent.length; await d.poll();
+        assert.strictEqual(w.sent.length, before, 'silent: asked only every 5 s');
+    }
+    {
+        // the DSC silent (car off, say): statusBrakingDriver still counts, and the start brings it back too
+        const w = world(); w.dscSilent = true;
+        const vals = { auto: false, easyExit: true, easyExitCm: 5 };
+        const settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; } };
+        const c = createComfort({ settings, log: quiet, replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => w.diag, marker: { load: () => false, save() {} },
+            memory: { load: () => ({}), save() {} }, now: w.now, sleep: w.sleep });
+        const home = w.pos[0];
+        c.observeCondition(10); c.observeSpeed(0); c.observeDoor(false);
+        for (let i = 0; i < 3; i++) { await w.sleep(300); await c.tick(); }
+        c.observeDoor(true);
+        for (let i = 0; i < 6; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'out', JSON.stringify(c.snapshot().exit));
+        c.observeCondition(12); c.observeCondition(5);
+        c.observeBrake(0); await w.sleep(250); await c.tick();
+        c.observeBrake(1);
+        for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'idle', 'the signal brought it back: ' + JSON.stringify(c.snapshot().exit));
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2);
     }
     console.log('ok   comfort: cold-start heating as Bier Heat\'s rule, memories saved and recalled');

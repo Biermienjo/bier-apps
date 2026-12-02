@@ -229,6 +229,7 @@ function start(ctx) {
     function drawExit(cv, x0, top, right, bottom, st) {
         UI.card(cv, x0, top, right - x0, bottom - top);
         const on = settings.get('easyExit') === true;
+        if (comfort && comfort.watchBrake) comfort.watchBrake();
         UI.toggle(cv, 'exit_on', x0 + 28, top + 22, 'Easy exit (driver)', on, act.exit);
         UI.text(cv, 'Door open after driving: the seat goes back.  Brake (or start): it comes back.', x0 + 28, top + 116, 22, UI.C.text, { bold: true });
         UI.text(cv, 'No need to press START-STOP. Only standing still. Look behind the seat first. Moved by hand: it stays.', x0 + 28, top + 148, 18, UI.C.dim);

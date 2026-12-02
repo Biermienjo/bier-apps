@@ -18,7 +18,11 @@ const LEASE = 12000;
 const LIMIT_KEEP = 5000;
 const ALERT_KEEP = 2500;      // 0.5.2: a Waze alert card (speed camera ...) with its distance
 const TURN_MISSES = 4;        // frames in a row without the turn card before it goes
-const LAYOUT_KEEP = 15000;    // 0.5.6: a frame without the arrival card still has the layout of the last one that had it
+const LAYOUT_KEEP = 15000;
+// 0.5.7: a screen the car has not reported (no CarPlay event yet, or no phone at all) is looked at slowly until a frame
+// shows Waze; looking twice a second at a screen without CarPlay cost CPU for nothing
+const UNKNOWN_INTERVAL = 3000;
+const WAZE_SEEN_KEEP = 20000;    // 0.5.6: a frame without the arrival card still has the layout of the last one that had it
 const FRAME = '/run/waze-eta-reader/frame.rgb';
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const SIZES = [[1920, 720], [1280, 480], [1440, 540], [960, 360]];
@@ -79,6 +83,7 @@ function state(now) {
             return true;
         },
         setGuidance(value) { guidance = value === true || value === 1; },
+        screenKnown: () => front === true || guidance,
         captureToken() { return active() && canCapture() ? generation : null; },
         stopCollect() {
             ends.collect = 0;
@@ -130,14 +135,17 @@ function state(now) {
                 candidateTurn = key;
                 candidateLanes = laneKey;
             }
-            code = value ? 'confirming' : reason;
+            const fresh = last && now() - last.at < KEEP;
+            code = value ? (fresh && code === 'live' ? 'live' : 'confirming') : fresh ? 'live' : reason;
             // 0.5.6: a frame without the arrival card (a bubble, an alert card, the card mid-change) no longer throws
             // the candidate away: the next good frame within the lease still confirms it
             if (!value) return;
+            // 0.5.7: when the arrival card was last seen at all, so a reader of the snapshot can tell a route that ended
+            if (last) last.seen = capturedAt;
             const key = [value.arrival, value.duration, value.distance].join('|');
             if (candidate && capturedAt >= candidate.at && capturedAt - candidate.at <= LEASE && sameTrip(candidate.eta, value)) {
                 last = { key, arrival: value.arrival, duration: value.duration, distance: value.distance,
-                    layout: value.layout, at: now() };
+                    layout: value.layout, at: now(), seen: capturedAt };
                 code = 'live';
             }
             candidate = { eta: value, at: capturedAt };
@@ -169,7 +177,7 @@ function run() {
         eventGroups: { fields: { '32770': [2] }, events: { '32773': [5] } },
     };
     let gateStatus = 'initializing', gate, gateEpoch = 0, guidanceDue = 0, bierUntil = 0;
-    let knownLayout = null, knownLayoutAt = 0;
+    let knownLayout = null, knownLayoutAt = 0, wazeSeenAt = 0;
     function guidance(value) {
         probe.setGuidance(value && typeof value === 'object' ? value.projectedGuidanceActive : value);
         scheduleCapture();
@@ -251,7 +259,8 @@ function run() {
         const token = probe.captureToken(), capturedAt = Date.now();
         if (capturing || token === null) return;
         capturing = true;
-        nextCapture = capturedAt + INTERVAL;
+        const sure = probe.screenKnown() || capturedAt - wazeSeenAt < WAZE_SEEN_KEEP;
+        nextCapture = capturedAt + (sure ? INTERVAL : UNKNOWN_INTERVAL);
         clearFrame();
         execFile('/usr/bin/winston-grabber', ['-s', 'center', '-n', '1', FRAME], { timeout: CAPTURE_TIMEOUT, killSignal: 'SIGKILL' }, (error) => {
             try {
@@ -289,6 +298,7 @@ function run() {
                         readSpeedLimit(frame, dims[0], dims[1], templates, 'fullscreen');
                 }
                 // 0.5.6: no layout known at all: the turn card is looked for in both (each card has its own place and shape)
+                if (eta || alert || dock || layout) wazeSeenAt = capturedAt;
                 const turn = !probe.wantsManeuvers() ? null : layout ? readTurn(frame, dims[0], dims[1], templates, layout) :
                     (readTurn(frame, dims[0], dims[1], templates, 'dashboard') || readTurn(frame, dims[0], dims[1], templates, 'fullscreen'));
                 captureFailures = 0;

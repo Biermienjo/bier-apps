@@ -59,5 +59,20 @@ const frame = (r, e, t) => { time += 500; r.result(r.captureToken(), e, 'no-eta'
     r.start('bier'); frame(r, null, null);
     r.start('bier'); frame(r, eta, null);
     assert.ok(r.snapshot().eta, 'confirmed across a frame without the card');
-    console.log('ok   one frame without the arrival card does not reset it');
+    assert.strictEqual(r.snapshot().code, 'live');
+    r.start('bier'); frame(r, null, null);
+    assert.strictEqual(r.snapshot().code, 'live', 'one frame without the card: still live, not "no-eta"');
+    assert.ok(r.snapshot().eta.seen < time, 'the snapshot says when the card was last seen');
+    console.log('ok   one frame without the arrival card does not reset it, and the status stays live');
+}
+
+// 5. a screen the car has not reported is not known; one it reported, or with guidance, is
+{
+    const r = state(() => time);
+    assert.strictEqual(r.screenKnown(), false);
+    r.setGuidance(true);
+    assert.strictEqual(r.screenKnown(), true);
+    r.setGuidance(false); r.setFront(true);
+    assert.strictEqual(r.screenKnown(), true);
+    console.log('ok   an unreported screen counts as unknown (looked at every 3 s until Waze shows)');
 }

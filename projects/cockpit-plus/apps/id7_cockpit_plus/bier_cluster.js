@@ -307,6 +307,11 @@ class RingAnimator {
     constructor(glideMs) {
         this.glideMs = glideMs || 140;
         this.from = null; this.to = null; this.at = 0;
+        // 0.15.7: the renderer starts an animation when its message arrives, a little after it is sent. A new one is sent
+        // at most every SPACING ms (so the last one has mostly played) and starts where the ring was LAG ms ago, so the
+        // first key is never ahead of the ring and it does not step forward
+        this.spacing = Math.round(this.glideMs * 0.7);
+        this.lag = 25;
     }
 
     /** Where the renderer has the ring now. */
@@ -319,7 +324,8 @@ class RingAnimator {
     /** A new target: the keys to send, or null when it is (nearly) where it goes already. */
     target(ang, t) {
         if (this.to && ang.every((v, i) => Math.abs(v - this.to[i]) < 0.05)) return null;
-        const cur = this.now(t) || ang;
+        if (this.to && t - this.at < this.spacing) return null;
+        const cur = this.now(t - this.lag) || ang;
         this.from = cur; this.to = ang.slice(); this.at = t;
         const k = (v) => v.map((x) => Math.round(x * 100) / 100).join(',');
         return '0:' + k(cur) + ' ' + this.glideMs + ':' + k(ang);

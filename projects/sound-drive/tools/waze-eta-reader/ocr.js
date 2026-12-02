@@ -441,7 +441,9 @@ function turnAreas(frame, width, height, layout) {
         if (icon && found.indexOf(icon) === 0) {
             const x = (px) => row[0] + px * 1280 / width;
             const left = x(icon.start) - 2, right = x(icon.end) + 1;
-            if (right > areas[0][2] + 1) areas = [[left, areas[0][1], right, areas[0][3]], [right + 1, areas[1][1], 360 + right - areas[0][2], areas[1][3]]];
+            // 0.5.7: only an icon that starts inside the icon's own area: a faint icon (a gradient roundabout ring)
+            // is not found at 187, and then the first glyph is the distance's first digit, which must stay in the distance
+            if (left < areas[0][2] && right > areas[0][2] + 1) areas = [[left, areas[0][1], right, areas[0][3]], [right + 1, areas[1][1], 360 + right - areas[0][2], areas[1][3]]];
         }
     }
     return areas;

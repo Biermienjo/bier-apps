@@ -13,10 +13,10 @@ with the fixes this car needs.
 
 | App | Version | Was | From | What is different here |
 | --- | --- | --- | --- | --- |
-| **Bier Cockpit** | 0.15.6 | Cockpit+ | [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0) | English menus; FullView map part 1632 x 660 so waze-on-cluster can send packed updates; FullView can be widened to the left; Bier Cluster: an own design over the whole cluster (speed ring, RPM or Power %, drawn and animated by the cluster's GPU, the speed as GPU text, small map, music card with the album art and a paused label, ETA and turn from Bier Route Reader) |
+| **Bier Cockpit** | 0.15.7 | Cockpit+ | [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0) | English menus; FullView map part 1632 x 660 so waze-on-cluster can send packed updates; FullView can be widened to the left; Bier Cluster: an own design over the whole cluster (speed ring, RPM or Power %, drawn and animated by the cluster's GPU, the speed as GPU text, small map, music card with the album art and a paused label, ETA and turn from Bier Route Reader) |
 | **Bier Map** | 0.8.1 | Maps on cluster | [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps) (GPL-3.0-or-later) | 0.8.1: greys out "show the map on" and says so while Bier Cluster places the map (marker file written by Bier Cockpit); 0.8.0: its controls on one screen in the Bier style (the map code unchanged); two taps to patch or restart |
-| **Bier Route** | 0.7.7 | Waze ETA iOS | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | Cluster overlays anywhere on the 1920 x 720 panel, sizes up to 200 %; hides its panel parts while Bier Cluster draws them |
-| **Bier Route Reader** (tool) | 0.5.6 | Waze CarPlay Reader | metil31 | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it; `bier` flag for Bier Cluster; speed limit read without a route; full-screen turn card without a street name read right (was "1120 m" for "120 m"); Bier Route and Bier Cluster each keep their own lease |
+| **Bier Route** | 0.7.8 | Waze ETA iOS | [metil31/idrive-apps](https://github.com/metil31/idrive-apps) (MIT) | Cluster overlays anywhere on the 1920 x 720 panel, sizes up to 200 %; hides its panel parts while Bier Cluster draws them |
+| **Bier Route Reader** (tool) | 0.5.7 | Waze CarPlay Reader | metil31 | Read boxes for this iPhone's split-screen and full-screen CarPlay layouts, gapped roundabout rings, turn card found when a "then" row moves it; `bier` flag for Bier Cluster; speed limit read without a route; full-screen turn card without a street name read right (was "1120 m" for "120 m"); Bier Route and Bier Cluster each keep their own lease |
 | **Bier Cockpit FullView** (tool) | 1.0.1 | Cockpit+ FullView Companion | Hyperionism | Name only |
 | **Bier Heat** | 0.4.0 | Seat Comfort | metil31 (MIT) | Front-seat heating at a cold start; the driver and the front passenger each have their own outside temperature and level |
 | **Bier View** | 0.9.0 | Side View | [M850i-amn/idrive7-apps](https://github.com/M850i-amn/idrive7-apps) (MIT) | Camera over Waze and Bier Cockpit, place and size set in the app, nothing without a signal |
@@ -26,7 +26,7 @@ Bier View needs the Surround View cameras and the Cluster renderer. Remove `M850
 sources (or uninstall its Side View first): two copies would ask the camera unit at the same time.
 
 Bier Cockpit and Bier Map also need cluster-render 2.9.8 and waze-on-cluster 2.9.4 from Hyperionism's releases; they are not built
-here. Bier Route needs Waze visible on the CarPlay screen (split screen or full screen): Waze sends turns to the car
+here. Bier Cockpit 0.15.7 also requires the Bier Route Reader tool (0.5.7) for Bier Cluster's limit, arrival and turns. Bier Route needs Waze visible on the CarPlay screen (split screen or full screen): Waze sends turns to the car
 only as pixels on that screen.
 
 `projects/cockpit-plus/UPSTREAM.md` says which upstream commit Cockpit+ comes from and how to take a newer one.

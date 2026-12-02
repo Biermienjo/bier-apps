@@ -161,13 +161,16 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     paint(1000);
     const fx = sent.find((m) => m[0] === 'effect');
     assert.ok(fx && fx[1].fs === bc.RING_FS && fx[1].w === bc.LAYERS.rings.w, 'one effect layer with the ring shader');
+    assert.strictEqual(fx[1].klass, 'overlay', 'in the overlay class, or it is drawn under the opaque background');
     assert.ok(!r.layers.bc_rings, 'no pixel layer for the rings then');
     const anims = () => sent.filter((m) => m[0] === 'animate');
     assert.strictEqual(anims().length, 1);
     assert.ok(anims()[0][1].name === 'u_ang' && anims()[0][1].property === 'uniform', 'the ring angle is animated');
     r._bcFrame(1040);
     assert.strictEqual(anims().length, 1, 'the same reading: nothing sent');
-    speed = 80; r._bcFrame(1080);
+    speed = 80; r._bcFrame(1060);
+    assert.strictEqual(anims().length, 1, 'not again within 0.7 of a glide');
+    r._bcFrame(1110);
     const k = anims()[1][1].keys.split(' ');
     assert.strictEqual(k.length, 2);
     assert.strictEqual(k[1].split(':')[0], '140', 'glides over 140 ms');
@@ -180,11 +183,14 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     r.ClusterRenderCtor = function () { return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {} }; };
     const keepFx = r._bcFx;
     r.connect();
-    r.cr = Object.assign(r.cr, { set() {}, image: () => next++, pixels() {}, effect: () => next++, uniform() {}, animate: () => 1, host() {}, unhost() {}, drop() {} });
+    const dropped = [];
+    r.cr = Object.assign(r.cr, { set() {}, image: () => next++, pixels() {}, effect: () => next++, uniform() {}, animate: () => 1, host() {}, unhost() {}, drop: (ref) => dropped.push(ref) });
     r._bcFx = keepFx;
-    handlers.refused('layer', keepFx.ref, 'shader did not compile');
+    // a shader the KOMBI does not compile: the layer goes to state error (no refused message)
+    handlers.layer(keepFx.ref, 'error', 'the renderer refused it');
     paint(2000);
-    assert.ok(r.layers.bc_rings, 'refused: the rings are pixels again');
+    assert.ok(r.layers.bc_rings, 'shader rejected: the rings are pixels again');
+    assert.ok(dropped.includes(keepFx.ref), 'and the effect layer is dropped');
     r._stopBcFrames();
     console.log('ok   GPU rings: shader matches the pixel ring, animated per reading, pixels when refused');
 }
@@ -233,17 +239,35 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     paint();
     const text = sent.find((m) => m[0] === 'text');
     assert.ok(sent.find((m) => m[0] === 'font') && text && text[1].size === f.line, 'a font and a text layer for the number');
+    assert.strictEqual(text[1].klass, 'overlay', 'the number in the overlay class, over the background');
     assert.ok(!r.layers.bc_num, 'no pixel layer for the number then');
     assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48']);
     speed = 56; r._bcFrame(Date.now());
     assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48', '56'], 'a new speed: one setText');
     const red = sent.filter((m) => m[0] === 'style').pop()[1];
     assert.ok(red[0] === 1 && red[1] < 0.3, 'over the limit: red');
-    handlers.refused('text', text ? r._bcText.textRef : 0, 'no');
+    const gone = [];
+    r.cr.drop = (ref) => gone.push(ref);
+    const refs = [r._bcText.textRef, r._bcText.fontRef];
+    handlers.refused('text', r._bcText.textRef, 'no');
     paint();
     assert.ok(r.layers.bc_num, 'refused: the pixel number again');
+    assert.deepStrictEqual(gone, refs, 'and the text layer and its font are dropped');
     r._stopBcFrames();
     console.log('ok   GPU number: atlas matches the pixel number, one setText per change, red over the limit, pixels when refused');
+}
+
+// 3d. an arrival the reader has not seen for 20 s is a route that ended
+{
+    const { ReaderLink } = require(APP + '/reader_link');
+    const link = new ReaderLink({ request: async () => ({}) });
+    const t0 = 100000;
+    link.data = { eta: { arrival: '08:47', duration: '8 min', distance: '3,4 km', at: t0, seen: t0 } };
+    assert.ok(link.eta(t0 + 10000), 'seen 10 s ago: shown');
+    assert.strictEqual(link.eta(t0 + 25000), null, 'not seen for 25 s: gone');
+    link.data = { eta: { arrival: '08:47', at: t0 } };
+    assert.ok(link.eta(t0 + 25000), 'an older reader without "seen": as before');
+    console.log('ok   reader link: an arrival not seen for 20 s goes');
 }
 
 // 4. the reader link: limit and alert come from the reader, old answers go

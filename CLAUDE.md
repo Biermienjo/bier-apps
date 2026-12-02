@@ -356,3 +356,18 @@ Causes found in `reader.js` (`state()`), with Bier Route and Bier Cluster both a
   confirmed; now the next good frame within the lease confirms. A frame without the arrival card keeps the last
   layout for 15 s (`LAYOUT_KEEP`), and with none known the turn card is looked for in both layouts.
 Test: `node test/waze-eta-reader/two-apps.test.js` (fails on 0.5.5). Not tried on the car.
+
+### Review fixes (2 Dec 2026): Cockpit 0.15.7, Reader 0.5.7, Route 0.7.8 (not tried on the car)
+- 0.15.5/0.15.6 drew the GPU rings and the GPU number in klass `content`: cluster-render draws classes in order
+  (ambient, content, overlay, alert) whatever the z, so they were under the opaque background. Now `overlay`.
+- A shader the KOMBI does not compile comes as a `layer` event with state `error`, not as `refused`: both now go to
+  `_bcGpuFailed`, which drops the layer (and the number's font and atlas) and goes back to the pixel way.
+- Reader: a screen the car has not reported (`front === null`, no phone) is looked at every 3 s until a frame shows Waze
+  (dock, arrival, alert or layout; then 0.5 s for 20 s), instead of twice a second forever. `code` stays `live` while
+  the arrival is fresh. The snapshot's arrival has `seen` (last frame with the card); Bier Cluster drops an arrival
+  not seen for 20 s (a route that ended) instead of keeping it two minutes.
+- OCR: the 0.5.5 icon search only takes an icon that starts inside the icon area, so a faint icon no longer makes the
+  distance lose its first digit (test: a greyed arrow, which 0.5.6 read as nothing).
+- Rings: a new animation at most every 0.7 glide, starting where the ring was 25 ms ago (the renderer starts it when
+  the message arrives), so it does not step forward.
+- Bier Cockpit `requires` the reader 0.5.7 now (it needs the `bier` lease).

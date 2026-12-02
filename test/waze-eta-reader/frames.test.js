@@ -64,4 +64,20 @@ for (const dx of [8, 16, 24, 36, 48]) {
         console.log('FAIL first row moved ' + dx + ' px: ' + e.message);
     }
 }
+// 0.5.7: an icon too faint to be found (a gradient roundabout ring): the distance keeps its first digit
+{
+    const frame = Buffer.from(source);
+    for (let y = 45; y < 145; y++) for (let x = 195; x < 300; x++) {
+        const at = (y * 1920 + x) * 4;
+        frame[at] = frame[at + 1] = frame[at + 2] = Math.min(frame[at], 150);   // the arrow greyed below 187
+    }
+    try {
+        const turn = readTurn(frame, 1920, 720, templates, 'fullscreen');
+        assert.ok(turn && turn.distance === '30 m', 'distance kept whole: ' + JSON.stringify(turn));
+        console.log('ok   a faint icon: the distance keeps its first digit');
+    } catch (e) {
+        failed++;
+        console.log('FAIL a faint icon: ' + e.message);
+    }
+}
 process.exit(failed ? 1 : 0);

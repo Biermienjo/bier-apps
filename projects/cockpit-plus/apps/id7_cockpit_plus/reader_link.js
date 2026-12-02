@@ -9,6 +9,8 @@ const net = require('net');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const LIMIT_TTL = 5500, ALERT_TTL = 3000, ETA_TTL = 120000, TURN_TTL = 6500, EVERY_MS = 400;
+// a reader that says when it last saw the arrival card (0.5.7): an arrival not seen for this long is a route that ended
+const ETA_UNSEEN = 20000;
 
 function request(command, socketPath) {
     return new Promise((resolve, reject) => {
@@ -64,6 +66,7 @@ class ReaderLink {
     /** The arrival as { text, remain } or null. */
     eta(now) {
         const v = this.fresh(this.data.eta, ETA_TTL, now);
+        if (v && typeof v.seen === 'number' && now - v.seen > ETA_UNSEEN) return null;
         return v ? { text: v.arrival || '', remain: [v.duration, v.distance].filter(Boolean).join(' \u00B7 ') } : null;
     }
 

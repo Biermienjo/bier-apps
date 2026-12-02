@@ -887,12 +887,15 @@ class OverlayRenderer {
         this.cr.set(fx.ref, { visible: vis });
     }
 
+    /* Klass 'overlay' like every other Bier Cluster layer: cluster-render draws the classes in order (ambient, content,
+     * overlay, alert) whatever the z, so a 'content' layer would sit under the opaque background (0.15.5/0.15.6 did). */
+
     /** The rings as an effect layer on the cluster's GPU (0.15.5); null where the service has none or refused it. */
     _bcGpuRings() {
         if (!this.cr || this._bcFxRefused || typeof this.cr.effect !== 'function' || typeof this.cr.animate !== 'function') return null;
         if (!this._bcFx) {
             const r = bierCluster.LAYERS.rings;
-            const ref = this.cr.effect({ target: 'panel', klass: 'content', z: 10, x: r.x, y: r.y, w: r.w, h: r.h, fs: bierCluster.RING_FS, visible: true });
+            const ref = this.cr.effect({ target: 'panel', klass: 'overlay', z: 10, x: r.x, y: r.y, w: r.w, h: r.h, fs: bierCluster.RING_FS, visible: true });
             if (!ref) { this._bcFxRefused = true; return null; }
             this._bcFx = { ref, visible: true, anim: 0, cin: '', cout: '', animator: new bierCluster.RingAnimator(140) };
             this.cr.uniform(ref, 'u_ang', [0, 0, 0, 0]);
@@ -908,16 +911,36 @@ class OverlayRenderer {
         if (!this._bcText) {
             const f = bierCluster.numberFont(Canvas), a = bierCluster.numberAnchor(), r = bierCluster.LAYERS.num;
             const fontRef = cr.font({ target: 'panel', w: f.w, h: f.h, pixels: f.pixels, line: f.line, glyphs: f.glyphs });
-            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'content', z: 12, x: r.x, y: a.baseline - f.baselineY,
+            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'overlay', z: 12, x: r.x, y: a.baseline - f.baselineY,
                 w: r.w, h: f.line + 4, font: fontRef, max: 4, align: 'center', size: f.line, color: [1, 1, 1, 1], visible: true, text: '' }) : 0;
             if (!textRef) {
                 if (fontRef && typeof cr.drop === 'function') cr.drop(fontRef);
                 this._bcTextRefused = true;
                 return null;
             }
-            this._bcText = { fontRef, textRef, text: '', color: '', visible: true };
+            const fl = cr.layers && cr.layers.get ? cr.layers.get(fontRef) : null;
+            this._bcText = { fontRef, textRef, atlasRef: fl && fl.opts ? fl.opts.font : 0, text: '', color: '', visible: true };
         }
         return this._bcText;
+    }
+
+    /** A GPU layer of Bier Cluster failed: drop it and draw that part as pixels again (0.15.4's / 0.15.5's way). */
+    _bcGpuFailed(ref, why) {
+        const drop = (r) => { if (r && this.cr && typeof this.cr.drop === 'function') this.cr.drop(r); };
+        const g = this._bcText;
+        if (g && (ref === g.fontRef || ref === g.textRef || ref === g.atlasRef)) {
+            this._bcTextRefused = true;
+            this._bcText = null;
+            drop(g.textRef); drop(g.fontRef);
+            this.log.warn('Bier Cluster: the speed number goes back to pixels (' + why + ')');
+        }
+        const fx = this._bcFx;
+        if (fx && ref === fx.ref) {
+            this._bcFxRefused = true;
+            this._bcFx = null;
+            drop(fx.ref);
+            this.log.warn('Bier Cluster: the rings go back to pixels (' + why + ')');
+        }
     }
 
     _bcTextVisible(vis) {
@@ -1258,17 +1281,13 @@ class OverlayRenderer {
         cr.on('refused', (op, ref, reason) => {
             const msg = op + ' ref=' + ref + ': ' + reason;
             if (this.refused.length < 16) this.refused.push(msg);
-            if (this._bcText && (ref === this._bcText.fontRef || ref === this._bcText.textRef)) {
-                // the GPU speed number was refused: back to its pixel layer (0.15.5's way)
-                this._bcTextRefused = true;
-                this._bcText = null;
-            }
-            if (this._bcFx && ref === this._bcFx.ref && op === 'layer') {
-                // the GPU rings were refused: draw them as pixels again (0.15.4's way)
-                this._bcFxRefused = true;
-                this._bcFx = null;
-            }
+            this._bcGpuFailed(ref, msg);
             this.log.warn('cluster-render refused ' + msg);
+        });
+        // a layer the renderer itself rejects (a shader that does not compile) comes as a layer in state 'error', not
+        // as a refused message (PROTOCOL.md "Layer states")
+        cr.on('layer', (ref, state, reason) => {
+            if (state === 'error') this._bcGpuFailed(ref, 'layer ref=' + ref + ' error: ' + (reason || ''));
         });
         cr.connect();
     }

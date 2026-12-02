@@ -76,3 +76,20 @@ const frame = (r, e, t) => { time += 500; r.result(r.captureToken(), e, 'no-eta'
     assert.strictEqual(r.screenKnown(), true);
     console.log('ok   an unreported screen counts as unknown (looked at every 3 s until Waze shows)');
 }
+
+// 6. 0.6.0: a new turn after the last one was passed, or after a reroute, counts on its first picture
+{
+    const r = state(() => time);
+    r.setFront(true);
+    const see = (t) => { r.start('bier'); frame(r, null, t); return r.snapshot().turn; };
+    see({ kind: 'right', distance: '60 m' }); see({ kind: 'right', distance: '30 m' });
+    assert.strictEqual(see({ kind: 'right', distance: '10 m' }).distance, '10 m');
+    const next = see({ kind: 'left', distance: '150 m' });
+    assert.ok(next && next.kind === 'left' && next.distance === '150 m', 'just past a turn: the next one at once');
+    see({ kind: 'left', distance: '140 m' });
+    const reroute = see({ kind: 'straight', distance: '900 m' });
+    assert.ok(reroute && reroute.kind === 'straight', 'a new route (900 m after 140 m): at once');
+    const odd = see({ kind: 'right', distance: '850 m' });
+    assert.strictEqual(odd, null, 'otherwise a different turn still needs a second picture');
+    console.log('ok   a new turn after a bend or a reroute counts at once');
+}

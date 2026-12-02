@@ -130,7 +130,12 @@ function state(now) {
                 const verified = lastTurn && lastTurn.kind === turn.kind && lastTurn.exit === turn.exit &&
                     now() - lastTurn.at < TURN_KEEP;
                 const laneKey = turn.lanes ? JSON.stringify(turn.lanes) : '';
-                if (candidateTurn === key || verified) {
+                // 0.6.0: a new turn right after the last one was passed (it was at 50 m or less), or a jump up of more
+                // than 100 m (Waze worked out a new route), counts at once: no second picture to agree (Nathan: the
+                // count ran on with the old distance while Waze already showed the new one)
+                const was = lastTurn ? metres(lastTurn.distance) : NaN, next = metres(turn.distance);
+                const quick = !verified && lastTurn && turn.kind !== 'other' && next >= 0 && (was <= 50 || next >= was + 100);
+                if (candidateTurn === key || verified || quick) {
                     lastTurn = Object.assign({ at: now(), seen: capturedAt }, turn);
                     if (candidateTurn !== key || candidateLanes !== laneKey) delete lastTurn.lanes;
                     if (turn.kind === 'lanes' && !lastTurn.lanes) lastTurn = null;

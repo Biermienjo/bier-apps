@@ -477,3 +477,11 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   refused or a layer in state error: back to the image faces. Layout: the road text now starts at a fixed place
   (`ROAD_X`) and the music track has a fixed width, so the GPU parts can sit over them.
 - 0.16.5: no street name in the top bar (Nathan: not needed); a roundabout keeps "3e afslag".
+
+### Car test (Dec 2026): needles lagged; the turn count ran on after a bend or a reroute. Cockpit 0.16.6, Reader 0.6.0, Route 0.8.1
+- Needles: `GlideAnimator` glides as long as the measured gap between readings (40-120 ms, was a fixed 140), sends a new
+  reading at once (at most every 30 ms), starts 10 ms back (was 25). At most one reading behind.
+- The turn hand-over: Cockpit asks only 'bier' every 150 ms (was start, limit, alert, bier one after another every
+  400 ms); the countdown takes a new reading every 40 ms step. Reader 0.6.0: a new turn right after the last was passed
+  (it was at 50 m or less) or a jump up of more than 100 m (a reroute) counts on its first picture (`quick` in state()).
+  Versions: 0.6.0 rather than 0.5.10, in case the Store compares versions as text.

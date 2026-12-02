@@ -8,7 +8,7 @@
 const net = require('net');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
-const LIMIT_TTL = 5500, ALERT_TTL = 3000, ETA_TTL = 120000, TURN_TTL = 6500, EVERY_MS = 400;
+const LIMIT_TTL = 5500, ALERT_TTL = 3000, ETA_TTL = 120000, TURN_TTL = 6500, EVERY_MS = 150;   // 0.16.6: was 400 ms
 // a reader that says when it last saw the arrival card (0.5.7): an arrival not seen for this long is a route that ended
 const ETA_UNSEEN = 20000;
 // 0.16.1: a limit the reader read is kept this long while no new one comes (Waze shows the sign all the time, but the
@@ -49,14 +49,10 @@ class ReaderLink {
     poll(now, wantLimit, wantAlert, wantNav) {
         if (this.busy || now - this.lastAsk < EVERY_MS || (!wantLimit && !wantAlert && !wantNav)) return;
         this.busy = true; this.lastAsk = now;
-        const run = async () => {
-            // 'start' = arrival and turns (a lease that runs out by itself); the same commands Bier Route sends
-            if (wantNav) this.data = Object.assign({}, this.data, await this.request('start'));
-            if (wantLimit) this.data = Object.assign({}, this.data, await this.request('limit'));
-            if (wantAlert) this.data = Object.assign({}, this.data, await this.request('alert'));
-            // tells Bier Route to leave the cluster to us (it keeps its HUD cards)
-            this.data = Object.assign({}, this.data, await this.request('bier'));
-        };
+        // 0.16.6: one request, 'bier' (reader 0.5.6 and later): Bier Cluster's own lease for arrival, turns, limit and
+        // alerts, and the flag that tells Bier Route to leave the cluster to us. Was four requests one after another
+        // every 400 ms; now one every 150 ms, so a new turn reaches the cluster sooner.
+        const run = async () => { this.data = Object.assign({}, this.data, await this.request('bier')); };
         run().then(() => { this.lastError = ''; }).catch((e) => { this.lastError = e && e.code ? e.code : String(e && e.message); })
             .then(() => { this.busy = false; });
     }

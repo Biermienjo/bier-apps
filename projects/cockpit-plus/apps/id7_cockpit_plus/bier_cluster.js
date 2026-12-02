@@ -168,11 +168,17 @@ function paintNeedleOn(cv, frac) {
  * 0.7 of a glide (the last one has mostly played) and starts where the needle was LAG ms ago: it never steps forward.
  */
 class GlideAnimator {
+    /**
+     * 0.16.6 (Nathan: the needles lagged behind the number): the glide lasts as long as the time between two readings
+     * (measured, 40-120 ms) instead of a fixed 140 ms, a new reading goes out at once (at most every 30 ms), and it starts
+     * where the needle was 10 ms ago. So the needle is at most one reading behind, and still moves without steps.
+     */
     constructor(glideMs) {
-        this.glideMs = glideMs || 140;
-        this.spacing = Math.round(this.glideMs * 0.7);
-        this.lag = 25;
-        this.from = null; this.to = null; this.at = 0;
+        this.glideMs = glideMs || 80;
+        this.gap = this.glideMs;
+        this.spacing = 30;
+        this.lag = 10;
+        this.from = null; this.to = null; this.at = 0; this.lastNew = 0;
     }
 
     /** Where the renderer has it now. */
@@ -182,11 +188,14 @@ class GlideAnimator {
         return this.to.map((v, i) => this.from[i] + (v - this.from[i]) * f);
     }
 
-    /** A new target: the keys to send ('0:v 140:v'), or null when it is (nearly) there or the last one is too new. */
+    /** A new target: the keys to send ('0:v 80:v'), or null when it is (nearly) there or the last one is too new. */
     target(values, t) {
         if (this.to && values.every((v, i) => Math.abs(v - this.to[i]) < 0.05)) return null;
         if (this.to && t - this.at < this.spacing) return null;
+        if (this.lastNew) this.gap = this.gap * 0.7 + clamp(t - this.lastNew, 20, 400) * 0.3;
+        this.lastNew = t;
         const cur = this.now(t - this.lag) || values;
+        this.glideMs = Math.round(clamp(this.gap, 40, 120));
         this.from = cur; this.to = values.slice(); this.at = t;
         const k = (v) => v.map((x) => Math.round(x * 100) / 100).join(',');
         return '0:' + k(cur) + ' ' + this.glideMs + ':' + k(values);

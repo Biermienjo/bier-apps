@@ -934,7 +934,7 @@ class OverlayRenderer {
                 const cv = new Canvas(r.w, r.h);
                 bierCluster.paintNeedle(cv);
                 cr.pixels(ref, null, Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length));
-                return { ref, anim: 0, animator: new bierCluster.GlideAnimator(140) };
+                return { ref, anim: 0, animator: new bierCluster.GlideAnimator(80) };
             };
             const L = make(bierCluster.LAYERS.needleL), R = L ? make(bierCluster.LAYERS.needleR) : null;
             if (!L || !R) {
@@ -1177,6 +1177,11 @@ class OverlayRenderer {
         }
         const now2 = Object.assign({}, data, { speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw) });
         if (this._bcGpuText('val')) this._bcSetText('val', bierCluster.valueText(now2));
+        // 0.16.6: a new reading from the reader is taken up at once, not on the next 250 ms tick
+        if (this._bcDistMode === 'count') {
+            const rt = this.readerLink.turn(now);
+            if (rt) this._bcTurnCount.feed(rt.kind + '|' + (rt.exit || ''), rt.dist, rt.seen, this._bcOdo);
+        }
         // the turn's distance, counted down every step (0.16.4): GPU text, set from the countdown
         if (this._bcDistMode && this._bcGpuText('dist')) {
             this._bcSetText('dist', this._bcDistMode === 'count' ? this._bcTurnCount.value(this._bcOdo) : this._bcDistMode === 'fixed' ? this._bcDistFixed : '');

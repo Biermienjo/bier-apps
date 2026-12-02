@@ -78,16 +78,18 @@ function faceLit(cv, frac, channel) {
     const face = new Canvas(bc.FACE_STORE, bc.FACE_STORE), frac = 0.3;
     bc.paintNeedleOn(face, frac);
     assert.ok(faceLit(face, frac) > 200, 'the pixel needle points the same way');
-    // the glide: from where it is, at most every 0.7 of a glide, never ahead of the needle
-    const g = new bc.GlideAnimator(140);
-    assert.strictEqual(g.target([250], 0), '0:250 140:250');
-    assert.strictEqual(g.target([260], 50), null, 'too soon');
-    assert.strictEqual(g.target([300], 200), '0:250 140:300', 'from 250, where it is');
-    const k = g.target([320], 300).split(' '), from = Number(k[0].split(':')[1]);
-    // at 300 ms the renderer has it at 250 + 50 x 100/140 = 285.7; 25 ms earlier it was at 276.8
-    assert.ok(Math.abs(from - 276.79) < 0.02, 'starts where the needle was 25 ms ago, never ahead: ' + k[0]);
-    assert.strictEqual(k[1], '140:320');
-    assert.strictEqual(g.target([320.01], 600), null, 'the same place: nothing sent');
+    // the glide (0.16.6): as long as the gap between readings (40-120 ms), from where the needle is, never ahead of it
+    const g = new bc.GlideAnimator(80);
+    assert.strictEqual(g.target([250], 0), '0:250 80:250');
+    assert.strictEqual(g.target([260], 20), null, 'within 30 ms: not yet');
+    // readings every 50 ms: the glide shortens towards 50 ms, so the needle is never more than a reading behind
+    let keys = null;
+    for (let i = 1; i <= 12; i++) keys = g.target([250 + i * 2], i * 50);
+    const glide = Number(keys.split(' ')[1].split(':')[0]);
+    assert.ok(glide >= 40 && glide <= 60, 'the glide follows the readings: ' + glide);
+    const from = Number(keys.split(' ')[0].split(':')[1]);
+    assert.ok(from <= 272 && from >= 270, 'starts where the needle was, not ahead: ' + keys);
+    assert.strictEqual(g.target([274.01], 1000), null, 'the same place: nothing sent');
     console.log('ok   needles: scale, GPU layer and pixel needle agree, glide from where it is');
 }
 
@@ -182,7 +184,7 @@ function faceLit(cv, frac, channel) {
     const leftRef = needles[0][2];
     assert.strictEqual(anims(leftRef).length, 1);
     assert.strictEqual(anims(leftRef)[0].property, 'rotate');
-    assert.ok(anims(leftRef)[0].keys.endsWith('140:' + bc.needleAngle(60 / 240)), 'to 60 km/h: ' + anims(leftRef)[0].keys);
+    assert.ok(anims(leftRef)[0].keys.endsWith(':' + bc.needleAngle(60 / 240)), 'to 60 km/h: ' + anims(leftRef)[0].keys);
     // the faces carry no needle then
     const fl = r.layers.bc_faceL;
     assert.strictEqual(faceLit(fl.cv, 60 / 240), 0, 'no needle drawn on the face');
@@ -195,16 +197,16 @@ function faceLit(cv, frac, channel) {
     assert.strictEqual(sent.filter((m) => m[0] === 'pixels' && faces().includes(m[1])).length, before, 'switching back and forth sends no face again');
     r.bcLive = () => ({ speedKmh: speed, rpm: 0, hvKw: 20 }); ps(0, 20, 1055);
     speed = 90; r._bcFrame(1060);
-    assert.strictEqual(anims(leftRef).length, 1, 'not again within 0.7 of a glide');
-    r._bcFrame(1110);
-    assert.strictEqual(anims(leftRef).length, 2, 'then the next glide');
-    assert.ok(anims(leftRef)[1].keys.endsWith('140:' + bc.needleAngle(90 / 240)));
+    assert.strictEqual(anims(leftRef).length, 2, 'a new speed goes out at once (0.16.6)');
+    assert.ok(anims(leftRef)[1].keys.endsWith(':' + bc.needleAngle(90 / 240)));
+    speed = 91; r._bcFrame(1075);
+    assert.strictEqual(anims(leftRef).length, 2, 'but not twice within 30 ms');
     r._stopBcFrames();
     // the renderer rejects the needle layer: pixels again, both needle layers dropped
     handlers.layer(leftRef, 'error', 'the renderer refused it');
     assert.ok(dropped.includes(leftRef) && dropped.includes(needles[1][2]), 'both needle layers dropped');
     paint(2000);
-    assert.ok(faceLit(fl.cv, 90 / 240) > 200,
+    assert.ok(faceLit(fl.cv, 91 / 240) > 200,
         'the needle is drawn on the face now');
     r._stopBcFrames();
     console.log('ok   GPU needles: turned about the dial centres, a glide per reading, pixels when rejected');
@@ -360,12 +362,13 @@ function faceLit(cv, frac, channel) {
 {
     const { ReaderLink } = require(APP + '/reader_link');
     const asked = [];
-    const answers = { start: { eta: { arrival: '02:01', duration: '19 min', distance: '26 km', at: 1000 }, turn: { kind: 'left', distance: '250 m', at: 1000 } },
-        limit: { limit: { kmh: 50, at: 1000 } }, alert: { alert: { kind: 'camera', distance: '300 m', at: 1000 } }, bier: { bier: true } };
+    // 0.16.6: one 'bier' request answers everything
+    const answers = { bier: { eta: { arrival: '02:01', duration: '19 min', distance: '26 km', at: 1000 }, turn: { kind: 'left', distance: '250 m', at: 1000 },
+        limit: { kmh: 50, at: 1000 }, alert: { kind: 'camera', distance: '300 m', at: 1000 }, bier: true } };
     const link = new ReaderLink({ request: (c) => { asked.push(c); return Promise.resolve(answers[c]); } });
     link.poll(1000, true, true, true);
     setTimeout(() => {
-        assert.deepStrictEqual(asked, ['start', 'limit', 'alert', 'bier'], 'it also tells Bier Route to leave the cluster to us');
+        assert.deepStrictEqual(asked, ['bier'], 'one request: Bier Cluster\'s lease, and it tells Bier Route to leave the cluster to us');
         assert.strictEqual(link.eta(2000).text, '02:01');
         assert.strictEqual(link.eta(2000).remain, '19 min \u00B7 26 km');
         assert.strictEqual(link.turn(2000).kind, 'left');

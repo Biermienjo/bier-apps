@@ -48,7 +48,7 @@ const validPlan = (p) => Number.isInteger(p.level) && p.level >= 1 && p.level <=
 function createComfort(o) {
     const { settings, log } = o;
     const now = o.now || Date.now;
-    let condition, speed, speedAt = 0, outdoor = null, tempAt = 0, stopped = false;
+    let condition, speed, speedAt = 0, outdoor = null, tempAt = 0, stopped = false, gear = null;
     let readyLeftAt = 0, doorOpen = null, lastBrake;          // 0.5.3: easy exit
     let linkTryAt = 0, prepareAt = 0, dsc = null, watchUntil = 0;
     let armed = o.marker.load();
@@ -63,7 +63,7 @@ function createComfort(o) {
     // 0.5.3: the speed is only sent when it changes, so with the driver's door open a last speed of 0 still counts
     // (Nathan gets out with the car still in READY: it switches itself off only after the door opened)
     const standstill = () => (condition !== undefined && DRIVING.indexOf(condition) < 0) ||
-        (speed === 0 && (now() - speedAt <= SPEED_FRESH_MS || doorOpen === true));
+        (speed === 0 && (now() - speedAt <= SPEED_FRESH_MS || doorOpen === true)) || gear === 'P';
     /** A door opening now means getting out: the car is in READY or was less than a minute ago. */
     const afterDrive = () => condition === 10 || (readyLeftAt > 0 && now() - readyLeftAt < 60000);
     const ready = () => condition === 10;
@@ -166,7 +166,22 @@ function createComfort(o) {
     let lastTick = 0, heatAt = 0;
     return {
         observeCondition,
-        observeSpeed(raw) { speed = Number.isInteger(raw) && raw >= 0 && raw < 65535 ? raw : undefined; speedAt = now(); },
+        /**
+         * statusCarSpeed2's speedVehicleCentreOfGravity (1/64 km/h). 0.5.6: also as { value } or a string (as Bier Route
+         * reads it), and under 1 km/h counts as 0: 0.5.5 took only the exact number 0, so in READY the car was never
+         * known to stand still and easy exit did nothing until START-STOP had switched it off.
+         */
+        observeSpeed(raw) {
+            const v = raw && typeof raw === 'object' ? raw.value : raw;
+            const n = v === '' || v === null || v === undefined ? NaN : Number(v);
+            speed = isFinite(n) && n >= 0 && n < 65535 ? (n / 64 < 1 ? 0 : n / 64) : undefined;
+            speedAt = now();
+        },
+        /** 0.5.6: the selector (VehicleInformation.statusGearboxDrive.statusActualStageDrive): in P the car stands still. */
+        observeGear(raw) {
+            const v = raw && typeof raw === 'object' ? raw.value : raw;
+            gear = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' }[typeof v === 'string' ? v.trim().toUpperCase() : v] || null;
+        },
         observeTemperature(raw) { const v = exteriorTemperature(raw); if (v !== null) { outdoor = v; tempAt = now(); } },
         /** Whether the outside temperature should be asked for now (the cold-start rule waits for it). */
         needsTemperature() { return !!cold && (outdoor === null || now() - tempAt > 30000); },
@@ -267,7 +282,7 @@ function createComfort(o) {
                 };
             };
             return {
-                outdoor, ready: ready(), standstill: standstill(), condition, coldResult, linkError,
+                outdoor, ready: ready(), standstill: standstill(), condition, gear, speed, coldResult, linkError,
                 driver: seat('driver'), passenger: seat('passenger'),
                 exit: exit ? { state: exit.state, status: exit.status, door: exit.doorOpen, brake: brakeText() } : { state: 'idle', status: '', door: doorOpen, brake: brakeText() },
                 answers: Object.assign({}, answers),

@@ -1,5 +1,5 @@
 'use strict';
-// Bier Comfort (0.5.4, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
+// Bier Comfort (0.5.6, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
 // From the repo root: node test/bier-comfort/bier-comfort.test.js
 const assert = require('assert');
 const path = require('path');
@@ -436,6 +436,39 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
         assert.strictEqual(c.snapshot().exit.state, 'idle', 'the signal brought it back: ' + JSON.stringify(c.snapshot().exit));
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2);
+    }
+    for (const [label, feed] of [
+        ['speed as { value: string } with a little noise', (c) => c.observeSpeed({ value: '3' })],
+        ['speed never seen, selector in P', (c) => c.observeGear('P')],
+        ['speed never seen, selector as a number (1 = P)', (c) => c.observeGear(1)]]) {
+        // 0.5.6, Nathan: arrives, P, foot off the brake (or not), door open: nothing happened (standing still not known)
+        const w = world();
+        const vals = { auto: false, easyExit: true, easyExitCm: 5 };
+        const settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; } };
+        const c = createComfort({ settings, log: quiet, replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => w.diag, marker: { load: () => false, save() {} },
+            memory: { load: () => ({}), save() {} }, now: w.now, sleep: w.sleep });
+        const home = w.pos[0];
+        c.observeCondition(10); c.observeDoor(false); feed(c);
+        for (let i = 0; i < 3; i++) { await w.sleep(300); await c.tick(); }
+        assert.ok(c.snapshot().standstill, label + ': standing still');
+        w.brakeBar = 20;                                         // the foot still on the brake
+        c.observeDoor(true);
+        for (let i = 0; i < 6; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'out', label + ': ' + JSON.stringify(c.snapshot().exit));
+        assert.ok(home - w.pos[0] >= 5 * COUNTS_PER_CM - CLOSE - 2, label + ': went back');
+        for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'out', label + ': the foot that was on the brake is not a press');
+    }
+    {
+        // a real speed is still a reason not to move
+        const w = world();
+        const vals = { auto: false, easyExit: true, easyExitCm: 5 };
+        const c = createComfort({ settings: { get: (k) => vals[k], set() {} }, log: quiet,
+            replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => w.diag, marker: { load: () => false, save() {} }, memory: { load: () => ({}), save() {} }, now: w.now, sleep: w.sleep });
+        c.observeCondition(10); c.observeSpeed(5 * 64); c.observeGear('D');
+        assert.strictEqual(c.standstill(), false, '5 km/h in D: moving');
     }
     console.log('ok   comfort: cold-start heating as Bier Heat\'s rule, memories saved and recalled');
 })().catch((e) => { console.error(e); process.exit(1); });

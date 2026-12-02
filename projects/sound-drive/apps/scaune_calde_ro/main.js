@@ -48,6 +48,8 @@ function background(ctx) {
     watch('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature', readTemp).then((w) => { tempWatch = w; });
     const readSpeed = (value) => comfort.observeSpeed(value && value.speedVehicleCentreOfGravity);
     watch('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', readSpeed).then((w) => { speedWatch = w; });
+    // 0.5.6: the selector: P counts as standing still
+    watch('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', (v) => comfort.observeGear(v && v.statusActualStageDrive));
     // 0.5.0: easy exit: the driver's door and the brake
     watch('de.bmw.body.DoorsWindowsRoofMirrors', 'CentralLockingSystemAndPanelStatus', (v) => comfort.observeDoor(driverDoorOpen(v)));
     watch('de.bmw.chassis.VehicleStabilizationManagement', 'StabilizationManagement', (v) => comfort.observeBrake(v && v.statusBrakingDriver));
@@ -272,7 +274,7 @@ function start(ctx) {
         const dot = (ok) => (ok ? UI.C.green : UI.C.amber);
         UI.chips(cv, x0, area.bottom - 46, right, [
             ['Outside', dot(st.outdoor !== null), st.outdoor === null ? '-' : st.outdoor + ' °C'],
-            ['Car', dot(st.standstill), st.standstill ? 'standing still' : 'moving or unknown'],
+            ['Car', dot(st.standstill), (st.standstill ? 'standing still' : 'moving or unknown') + (st.gear ? ' · ' + st.gear : '')],
             ['Seats', dot(st.driver.ok || st.passenger.ok), st.driver.ok || st.passenger.ok ? 'module answered' : 'not checked'],
         ]);
     }

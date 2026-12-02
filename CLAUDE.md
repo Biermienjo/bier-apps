@@ -522,3 +522,9 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   (`/var/opt/public/oap/oap_*/data/scaune_calde_ro.log`, lines "seat driver motor 0") now has each run's time and
   look interval: ask for it if a move still misses. Off-car comparison: a stand-in seat in the test (speed, answer
   time, run-on); the old way went -+-+ on it.
+- 0.5.6 (car, Dec 2026): Nathan arrives, puts it in P, foot off the brake or not, opens the door: nothing. Likely cause:
+  the car was never known to stand still in READY. `observeSpeed` took only the exact integer 0, while the speed
+  (1/64 km/h) may come as `{ value }`, a string or with a little noise (Bier Route already reads it that way). Now
+  under 1 km/h is 0, and the selector in P (VehicleInformation.statusGearboxDrive.statusActualStageDrive, P or 1)
+  counts as standing still on its own. The Car chip shows the gear. If it still does nothing: ask what the Exit page's
+  bottom line and the Car chip say right after the door opens.

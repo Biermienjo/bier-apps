@@ -308,6 +308,19 @@ function background({ app, settings, signals, log }) {
         }
         return bierMark;
     };
+    /*
+     * 0.8.2: with Bier Cluster on, the HUD shows what the cluster shows (Nathan: HUD and cluster did not run together; the
+     * HUD had the raw readings, the cluster counts the distance down with the car's speed and holds the limit 20 s).
+     * Bier Cockpit writes it to /dev/shm/bier-cluster-now.json; taken while under 1.5 s old, else the reader's own.
+     */
+    let shareAt = 0, share = null;
+    const clusterNow = (t) => {
+        if (t - shareAt >= 100) {
+            shareAt = t;
+            try { share = JSON.parse(require('fs').readFileSync('/dev/shm/bier-cluster-now.json', 'utf8')); } catch (e) { share = null; }
+        }
+        return share && typeof share.at === 'number' && t - share.at >= -1000 && t - share.at < 1500 ? share : null;
+    };
     const want = () => ready && PARTS.some(part => settings.get(part.enabled));
     const wantNavigation = () => ready && PARTS.some(part => !part.limit && !part.alert && settings.get(part.enabled));
     const wantLimit = () => ready && PARTS.some(part => part.limit && settings.get(part.enabled));
@@ -326,7 +339,11 @@ function background({ app, settings, signals, log }) {
     function draw() {
         const now = Date.now();
         const fresh = (value, ttl) => value && now >= value.at && now - value.at < ttl ? value : null;
-        const eta = fresh(data.eta, 120000), turn = fresh(data.turn, 6500), read = fresh(data.limit, 5500), alertRead = fresh(data.alert, 3000);
+        const shared = bierCluster() ? clusterNow(now) : null;
+        const eta = fresh(data.eta, 120000);
+        const turn = shared ? (shared.turn ? Object.assign({}, shared.turn, { at: now }) : null) : fresh(data.turn, 6500);
+        const read = shared ? (typeof shared.limit === 'number' ? { kmh: shared.limit, at: now } : null) : fresh(data.limit, 5500);
+        const alertRead = shared ? (shared.alert ? Object.assign({}, shared.alert, { at: now }) : null) : fresh(data.alert, 3000);
         // always there while switched on: without a limit it is still the speed
         const limit = speedCard.limitValue(read ? read.kmh : null, now - speedAt < SPEED_MAX_AGE ? speed : null);
         const sample = preview.current();

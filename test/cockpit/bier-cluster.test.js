@@ -364,8 +364,14 @@ function faceLit(cv, frac, channel) {
     // the distance counts down on the GPU between readings, every step
     const distRef = sent.find((m) => m[0] === 'text' && m[1].align === 'left')[2];
     const dists = () => sent.filter((m) => m[0] === 'setText' && m[2] === distRef).map((m) => m[1]);
+    r.bcSharePath = path.join(dir, 'bier-cluster-now.json');
     for (let i = 0; i < 25; i++) { now += 40; r._bcFrame(now); }          // 1 s at 72 km/h = 20 m
     assert.ok(dists().indexOf('300 m') >= 0 && dists().pop() === '280 m', 'counted down without a new reading: ' + dists().slice(-3));
+    // 0.16.8: the same, shared for Bier Route's HUD card
+    r._bcFrame(now + 1000);
+    const shared = JSON.parse(fs.readFileSync(r.bcSharePath, 'utf8'));
+    assert.ok(shared.turn && shared.turn.kind === 'left' && /^2[6-8]0 m$/.test(shared.turn.distance), 'the HUD gets the counted distance: ' + JSON.stringify(shared));
+    assert.ok(typeof shared.at === 'number' && 'limit' in shared && 'alert' in shared);
     // the music: a new second moves the fill (a set of its width) and sets the time text, no card pixels
     const musicRef = r.layers.bc_music.ref;
     const before = sent.filter((m) => m[0] === 'pixels' && m[1] === musicRef).length;

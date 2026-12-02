@@ -118,6 +118,25 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     await wait(700);
     assert.strictEqual(Object.keys(layers).length, 0, 'no alert: no card');
     console.log('ok   an alert card on the HUD while Waze shows one');
+    // 0.8.2: with Bier Cluster on, the HUD shows what the cluster shows (Bier Cockpit's /dev/shm/bier-cluster-now.json)
+    const fs = require('fs'), realRead = fs.readFileSync;
+    let shared = null;
+    fs.readFileSync = function (file) {
+        if (file === '/dev/shm/bier-cluster-now.json') { if (!shared) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return JSON.stringify(shared); }
+        return realRead.apply(this, arguments);
+    };
+    values.alertHud = false; values.limitHud = true;
+    uploads.length = 0;
+    answer = { code: 'live', bier: true, limit: null };                  // the reader lost the sign
+    shared = { at: Date.now(), turn: null, limit: 50, alert: null };      // the cluster still holds 50
+    settings.set('limitHud', true);
+    await wait(400);
+    assert.ok(uploads.length > 0 && ring(last().px) > 0, 'the cluster holds 50: the HUD shows the sign too');
+    shared = { at: Date.now() - 5000, turn: null, limit: 50, alert: null };   // Bier Cockpit gone: its old values are not used
+    await wait(400);
+    assert.strictEqual(ring(last().px), 0, 'an old share is not used: the reader\'s (no limit)');
+    fs.readFileSync = realRead;
+    console.log('ok   with Bier Cluster: the HUD shows the cluster\'s limit (held), not the raw reading');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

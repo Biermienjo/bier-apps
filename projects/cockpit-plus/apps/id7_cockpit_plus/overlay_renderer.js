@@ -727,6 +727,7 @@ class OverlayRenderer {
         this.confDir = o.confDir || process.env.CLUSTER_RENDER_CONF_DIR || DEFAULT_CONF_DIR;
         this.crStatusPath = o.crStatusPath || process.env.CLUSTER_RENDER_STATUS_PATH || DEFAULT_CR_STATUS;
         this.wazeStatusPath = o.wazeStatusPath || process.env.WAZE_STATUS_PATH || DEFAULT_WAZE_STATUS;
+        this.bcSharePath = o.bcSharePath || '/dev/shm/bier-cluster-now.json';      // 0.16.8: read by Bier Route
         this.ClusterRenderCtor = o.ClusterRender || ClusterRender;
         this.layoutStore = new LayoutStore(o.layoutPath);
         this.isBench = Boolean(o.allowPanel || process.env.COCKPIT_PLUS_BENCH === '1' || process.env.CLUSTER_METRICS_BENCH === '1');
@@ -1158,6 +1159,27 @@ class OverlayRenderer {
     /** The speed changed (hub.onSpeedChange): the number and the needle follow at once, not on the next 40 ms step. */
     bcSpeedNow() { if (this._bcData) this._bcFrame(Date.now()); }
 
+    /**
+     * 0.16.8: what Bier Cluster shows now (the turn with its counted-down distance, the held limit, the alert), written to
+     * /dev/shm/bier-cluster-now.json for Bier Route, which then shows the same on the HUD. On a change, at most every
+     * 150 ms, and every second anyway (Route takes it while it is under 1.5 s old).
+     */
+    _bcShareWrite(now) {
+        const b = this._bcShareBase;
+        if (!b) return;
+        const turn = b.turn && this._bcDistMode === 'count' ? Object.assign({}, b.turn, { distance: this._bcTurnCount.value(this._bcOdo) }) : b.turn;
+        const body = { turn, limit: b.limit, alert: b.alert };
+        const key = JSON.stringify(body);
+        const since = now - (this._bcShareAt || 0);
+        if (!(key !== this._bcShareKey ? since >= 150 : since >= 1000)) return;
+        this._bcShareKey = key; this._bcShareAt = now;
+        try {
+            const file = this.bcSharePath;
+            fs.writeFileSync(file + '.tmp', JSON.stringify(Object.assign({ at: Date.now() }, body)), { mode: 0o644 });
+            fs.renameSync(file + '.tmp', file);
+        } catch (e) { /* not on a car */ }
+    }
+
     /** One step of Bier Cluster's live parts (25 a second, and on every speed change): speed, needles, the right value. */
     _bcFrame(now) {
         const data = this._bcData;
@@ -1195,6 +1217,7 @@ class OverlayRenderer {
         if (this._bcDistMode && this._bcGpuText('dist')) {
             this._bcSetText('dist', this._bcDistMode === 'count' ? this._bcTurnCount.value(this._bcOdo) : this._bcDistMode === 'fixed' ? this._bcDistFixed : '');
         }
+        this._bcShareWrite(now);
         // 0.16.7: the needles aim where the speed and revs will be when their 100 ms glide ends (the trend of the last
         // readings, at most 6 km/h or 400 rpm ahead), so they do not trail under hard acceleration or braking
         const lead = (key, v, max) => {
@@ -1370,6 +1393,9 @@ class OverlayRenderer {
             this._bcTurnCount.feed(readerTurn.kind + '|' + (readerTurn.exit || ''), readerTurn.dist, readerTurn.seen, this._bcOdo);
             readerTurn = Object.assign({}, readerTurn, { dist: this._bcTurnCount.value(this._bcOdo) });
         } else this._bcTurnCount.clear();
+        // 0.16.8: what the cluster shows, for Bier Route's HUD cards (they ran apart: the HUD had the raw readings)
+        this._bcShareBase = { turn: link.rawTurn(now), limit: typeof limit === 'number' ? limit : null,
+            alert: alert && alert.kind ? { kind: alert.kind, distance: alert.distance } : null };
         const turn = readerTurn || (guide ? { guide, dist: (guide.dist ? String(guide.dist) : '--') + (guide.unit ? ' ' + guide.unit : ''), road: guide.road } : null);
         const distGpu = Boolean(this._bcGpuText('dist'));
         this._bcDistMode = !turn ? 'none' : readerTurn && this._bcTurnCount.base && this._bcTurnCount.base.meters !== null ? 'count' : 'fixed';

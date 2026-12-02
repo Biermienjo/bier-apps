@@ -86,6 +86,9 @@ class ReaderLink {
         return v ? { kind: v.kind, exit: v.exit, dist: v.distance || '', road: '', seen: v.seen || v.at } : null;
     }
 
+    /** 0.16.8: the turn as the reader gave it (kind, exit, distance, lanes, seen), for Bier Route's HUD card. */
+    rawTurn(now) { return this.fresh(this.data.turn, TURN_TTL, now) || null; }
+
     /** The alert now ({label, distance}) or null. */
     alert(now) { return alertLabel(this.fresh(this.data.alert, ALERT_TTL, now)); }
 }

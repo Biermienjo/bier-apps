@@ -545,3 +545,19 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   no DSC reads while a door opening waits; goTo takes the caller's fresh position (`from`); a move stopped on the way
   but 10+ counts back still waits for the brake. Every easy exit step is in the app log ("easy exit: ..."):
   `grep "easy exit\|seat driver" /var/opt/public/oap/oap_*/data/scaune_calde_ro.log | tail -n 30`.
+
+### Car, 3 Dec 2026: HUD and cluster apart; cameras at start; Waze's colours (Cockpit 0.16.8, Route 0.8.2, Bier View 0.9.2, Camera 0.5.2; not tried on the car)
+- HUD and cluster did not run together, and the HUD lost the limit: Bier Cluster counts the turn and alert distances down
+  with the car's speed and holds the limit 20 s; Bier Route's HUD showed the raw readings (limit gone after 5.5 s).
+  Cockpit now writes what the cluster shows to `/dev/shm/bier-cluster-now.json` (turn with counted distance, held limit,
+  alert; on a change at most every 150 ms, every 1 s anyway; `_bcShareWrite`), and Route's HUD takes it while Bier
+  Cluster is on and the file is under 1.5 s old (else the reader's own values).
+- At start the cluster (BMW's own, Cockpit not up yet) showed a glitching two-view camera picture without Bier View's
+  frame: the camera tool's conf had `cluster = 1`, so it showed the camera unit's own mosaic from boot until Bier View
+  (which starts later) switched it off. Camera 0.5.2: `cluster = 0`; Bier View switches it on only while a side is wanted
+  (the control command is not saved, so each start is off).
+- Nathan's photo of Bier Cluster's map: Waze with washed-out, purple, half-loaded colours. NOT BMW's map (an
+  attempted cover for that case was dropped). Most likely the decoder in waze-on-cluster (Hyperionism's release, not built
+  here) showing frames without their reference (a stream started without a keyframe, or packed updates dropped). Needs
+  its log: `grep -i -E "error|corrupt|keyframe|idr|refus|budget|drop|packed" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 30`.
+- Bier Comfort's brake again did not bring the seat back: no log yet (0.5.8 logs every easy exit step).

@@ -819,6 +819,22 @@ class OverlayRenderer {
         };
     }
 
+    /* Tells Bier Map (another app) that Bier Cluster owns the map, so it can grey out its own
+     * "show the map on" buttons. A marker file in /dev/shm, refreshed every 2 s while it holds. */
+    _markMapHost(on, now) {
+        const file = '/dev/shm/bier-cockpit-map-host';
+        try {
+            if (on) {
+                if (this._mapHostMarkedAt && now - this._mapHostMarkedAt < 2000) return;
+                this._mapHostMarkedAt = now;
+                fs.writeFileSync(file, JSON.stringify({ mode: 'bier_cluster', at: Date.now() }));
+            } else if (this._mapHostMarkedAt) {
+                this._mapHostMarkedAt = 0;
+                fs.unlinkSync(file);
+            }
+        } catch (e) { /* the marker is a courtesy, never fatal */ }
+    }
+
     _syncMapHost(mode, featherMode, standbyCenter, panelAllowed, customFeatherPx) {
         const cleanMode = (mode === 'native' || mode === 'off')
             ? 'native'
@@ -1189,6 +1205,7 @@ class OverlayRenderer {
         }
         const wantHostMode = (panelAllowed && !isOuterOnlyMode) ? rawMapMode : 'native';
         this._syncMapHost(wantHostMode, s.mapBezelFeather || 'standard', false, panelAllowed && !isOuterOnlyMode, s.mapBezelFeatherCustomPx);
+        this._markMapHost(this.mapBier && panelAllowed && wantHostMode === rawMapMode, now);
 
         let hudYieldedToNav = false;
         let hudYieldReason = '';

@@ -2,7 +2,7 @@
   "id": "robertn_waze_cluster",
   "title": "Bier Map",
   "description": "The CarPlay or Android Auto map on the instrument cluster, and on the HUD if you choose.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "language": "en",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",

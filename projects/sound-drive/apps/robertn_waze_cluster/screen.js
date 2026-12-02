@@ -68,12 +68,26 @@ function createScreen(o) {
     }
     const line = (cv, s, x, y, w, size, color, bold) => UI.text(cv, UI.fit(cv, s, size, w, bold ? UI.B : UI.M), x, y, size, color || UI.C.text, { bold: !!bold });
 
+    /* Whether Bier Cockpit's Bier Cluster design owns the cluster map right now. Cockpit refreshes a marker
+     * file every 2 s while it does; one older than 6 s (app closed, car off) counts as gone. The controller
+     * is upstream's byte for byte, so this lives here and not there. */
+    function cockpitOwnsMap() {
+        try {
+            const marker = JSON.parse(require('fs').readFileSync('/dev/shm/bier-cockpit-map-host', 'utf8'));
+            return !!marker && marker.mode === 'bier_cluster' && Date.now() - Number(marker.at) < 6000;
+        } catch (e) {
+            return false;
+        }
+    }
+
     function mapPage(cv, x, y, w) {
         UI.card(cv, x, y, w, 132);
         line(cv, 'Show the map on', x + 28, y + 40, w - 56, 22, UI.C.dim, true);
-        const each = (w - 56 - 36) / 4, can = control.canChooseShownOn(), shown = control.shownOn();
+        const owned = cockpitOwnsMap();
+        const each = (w - 56 - 36) / 4, can = control.canChooseShownOn() && !owned, shown = control.shownOn();
         SHOW.forEach((s, i) => act(cv, 'show_' + s[0], x + 28 + i * (each + 12), y + 60, each, 54, s[1], can, () => control.showOn(s[0]), shown === s[0]));
         UI.card(cv, x, y + 148, w, 188);
+        if (owned) line(cv, 'Bier Cockpit is placing the map now', x + w / 2, y + 40, w / 2 - 28, 19, UI.C.amber, true);
         line(cv, control.mapText(), x + 28, y + 192, w - 56, 28, UI.C.text, true);
         tick(cv, 'guide', x + 28, y + 212, "Hide BMW's turn box", control.hideGuidance() === true && !control.guidanceUnavailable(),
             control.hideGuidance() !== null && !control.guidanceUnavailable() && control.clusterOn() !== false, () => control.toggleGuidance());

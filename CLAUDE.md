@@ -331,3 +331,6 @@ Test: `node test/cockpit/bier-cluster.test.js`.
 - Music paused: "Gepauzeerd" chip and amber progress bar instead of nothing.
 - Reader reads the speed limit without a route too (layout unknown: tries dashboard, then fullscreen; wrong layout reads
   nothing because ring and digits must both fit). Not yet checked on the car.
+
+### 0.15.2 / Bier Map 0.8.1
+- Cockpit writes `/dev/shm/bier-cockpit-map-host` every 2 s while Bier Cluster owns the map; Bier Map (`screen.js`, not the upstream controller, which a test keeps byte for byte) greys out its "show the map on" buttons and says so while the marker is under 6 s old. Not tried on the car.

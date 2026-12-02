@@ -1,0 +1,222 @@
+'use strict';
+/**
+ * comfort.js - Bier Comfort's background (0.5.0, was Bier Heat): the front seats moved (hold to move, three memories a
+ * seat), heated through their own seat modules (now, or by itself at a cold start), and easy exit for the driver.
+ *
+ * The parts: seat_link.js (the only way to the seat modules, with its write gate), seat_mover.js, seat_heat.js and
+ * easy_exit.js. This file keeps the car's state (power state, speed, outside temperature, the driver's door, the
+ * brake), the cold-start rule Bier Heat had (settings kept: auto, threshold, driver, passenger, level and the
+ * passenger's own threshold and level), and the memories (a file next to the settings).
+ */
+
+const { SIDES, createLink } = require('./seat_link');
+const { SeatMover, MOTORS } = require('./seat_mover');
+const { SeatHeat } = require('./seat_heat');
+const { EasyExit } = require('./easy_exit');
+
+const DRIVING = [8, 10, 12];           // drive readiness being set up, READY, being ended: the car may move
+const SPEED_FRESH_MS = 2500;
+const TEMP_FRESH_MS = 120000;
+const START_MS = 75000;                // after READY, the cold-start rule waits this long for an outside temperature
+const MEMORIES = 3;
+
+function exteriorTemperature(raw) {
+    return Number.isInteger(raw) && raw >= 0 && raw <= 200 ? raw / 2 - 40 : null;
+}
+
+/** A seat's own threshold and level; the passenger's follow the driver's until set (null / 0 = as the driver). */
+function seatPlan(settings, side) {
+    const own = side === 'passenger';
+    const level = own ? settings.get('passengerLevel') : 0;
+    const threshold = own ? settings.get('passengerThreshold') : null;
+    return {
+        level: level ? level : settings.get('level'),
+        threshold: threshold === null || threshold === undefined ? settings.get('threshold') : threshold,
+    };
+}
+const validPlan = (p) => Number.isInteger(p.level) && p.level >= 1 && p.level <= 3 &&
+    Number.isInteger(p.threshold) && p.threshold >= -5 && p.threshold <= 15;
+
+/**
+ * o: { settings, makeDiag (async () => Diag), replyTo, marker { load, save } (the cold start's OFF seen),
+ *      memory { load () => object, save (object) }, now, sleep, log }
+ */
+function createComfort(o) {
+    const { settings, log } = o;
+    const now = o.now || Date.now;
+    let condition, speed, speedAt = 0, outdoor = null, tempAt = 0, stopped = false;
+    let armed = o.marker.load();
+    let cold = null, coldResult = 'waiting for a cold start';
+    const answers = {};
+    let link = null, linking = null, linkError = '';
+    const movers = {}, probeAt = {};
+    let heat = null, exit = null;
+    let memory = {};
+    try { memory = o.memory.load() || {}; } catch (e) { memory = {}; }
+
+    const standstill = () => (condition !== undefined && DRIVING.indexOf(condition) < 0) ||
+        (speed === 0 && now() - speedAt <= SPEED_FRESH_MS);
+    const ready = () => condition === 10;
+
+    /** The link and the parts on it, once (the diagnostic proxy comes up asynchronously). */
+    function ensure() {
+        if (link) return Promise.resolve(true);
+        if (!linking) {
+            linking = o.makeDiag().then((diag) => {
+                if (!diag || !diag.p) throw new Error('the diagnostic link did not come up');
+                link = createLink(diag, o.replyTo, (what, answer) => { answers[what] = answer; });
+                SIDES.forEach((side) => {
+                    movers[side] = new SeatMover(link, side, { now, sleep: o.sleep, speedOk: standstill, log });
+                });
+                heat = new SeatHeat(link, { now, log });
+                exit = new EasyExit(movers.driver, { enabled: () => settings.get('easyExit') === true,
+                    cm: () => Number(settings.get('easyExitCm')) || 5, now, log });
+                return true;
+            }).catch((e) => { linkError = String(e && e.message || e); linking = null; return false; });
+        }
+        return linking;
+    }
+
+    /** Asks both seat modules what they are (read only). At most every 20 s unless forced. */
+    async function probe(force) {
+        if (!await ensure()) return false;
+        for (const side of SIDES) {
+            if (movers[side].busy()) continue;
+            if (!force && probeAt[side] && now() - probeAt[side] < 20000 && movers[side].info.ok) continue;
+            probeAt[side] = now();
+            await movers[side].probe();
+        }
+        return true;
+    }
+
+    // ---- the cold start (Bier Heat's rule) ----
+    function storeArm(value) {
+        try { o.marker.save(value); armed = value; return true; } catch (e) { armed = false; coldResult = 'could not save the start state'; return false; }
+    }
+    function observeCondition(next) {
+        if (stopped || next === condition) return;
+        const wasReady = condition === 10;
+        condition = next;
+        if (next !== 10) {
+            if (wasReady) cold = null;
+            if (next === 1 || next === 2 || next === 3 || next === 5) storeArm(true);
+            return;
+        }
+        if (!armed || !storeArm(false)) return;       // one OFF -> READY, one try (a restart of the app cannot heat twice)
+        if (settings.get('auto') !== true) { coldResult = 'heating at a cold start is off'; return; }
+        const sides = SIDES.filter((side) => settings.get(side) === true);
+        const plans = {};
+        sides.forEach((side) => { plans[side] = seatPlan(settings, side); });
+        if (!sides.length || !sides.every((side) => validPlan(plans[side]))) { coldResult = 'check the heating settings'; return; }
+        cold = { deadline: now() + START_MS, sides, plans };
+        coldResult = 'waiting for the outside temperature';
+    }
+    async function coldTick() {
+        if (!cold) return;
+        if (now() > cold.deadline) { cold = null; coldResult = 'no outside temperature in time'; return; }
+        if (outdoor === null || now() - tempAt > TEMP_FRESH_MS) return;
+        const c = cold;
+        cold = null;
+        const minutes = Number(settings.get('autoMinutes')) || 15;
+        const heated = c.sides.filter((side) => outdoor < c.plans[side].threshold);
+        if (!heated.length) { coldResult = outdoor + ' °C: not colder than the threshold'; return; }
+        if (!await ensure()) { coldResult = 'no diagnostic link: ' + linkError; return; }
+        heated.forEach((side) => heat.set(side, c.plans[side].level, minutes, 'auto'));
+        coldResult = outdoor + ' °C: heating ' + heated.join(' and ') + ' for ' + minutes + ' min';
+    }
+
+    // ---- memories ----
+    function saveMemory() { try { o.memory.save(memory); return true; } catch (e) { log.warn('memories: ' + e); return false; } }
+
+    let lastTick = 0, heatAt = 0;
+    return {
+        observeCondition,
+        observeSpeed(raw) { speed = Number.isInteger(raw) && raw >= 0 && raw < 65535 ? raw : undefined; speedAt = now(); },
+        observeTemperature(raw) { outdoor = exteriorTemperature(raw); tempAt = now(); },
+        observeDoor(open) { if (exit) exit.door(open); else if (open !== null) ensure().then(() => exit && exit.door(open)); },
+        observeBrake(raw) { if (exit) exit.brake(raw); },
+        /** Whether the speed should be asked for now (it is only sent when it changes). */
+        needsSpeed() { return DRIVING.indexOf(condition) >= 0 && now() - speedAt >= 1000; },
+        standstill, probe, ensure,
+
+        /** Hold to move one motor; resolves with why it stopped. */
+        async hold(side, m, dir) {
+            if (!await probe(false)) return 'no diagnostic link';
+            const mv = movers[side];
+            if (!mv.info.ok) return mv.info.reason;
+            if (!mv.usable(m)) return 'that motor cannot be moved';
+            if (exit && exit.state !== 'idle' && side === 'driver') return 'easy exit is busy';
+            return mv.hold(m, dir);
+        },
+        release(side) { if (movers[side]) movers[side].release(); },
+        stopAll(why) { SIDES.forEach((side) => movers[side] && movers[side].stop(why || 'stopped')); },
+
+        async saveSlot(side, slot) {
+            if (!Number.isInteger(slot) || slot < 0 || slot >= MEMORIES || !await probe(false)) return false;
+            const mv = movers[side];
+            if (!mv.info.ok || mv.busy()) return false;
+            const pos = await mv.positions();
+            if (!pos) return false;
+            const saved = {};
+            MOTORS.forEach((d) => { if (mv.usable(d.m) && pos[d.m] !== null) saved[d.m] = pos[d.m]; });
+            memory[side] = (memory[side] || []).slice(0, MEMORIES);
+            while (memory[side].length < MEMORIES) memory[side].push(null);
+            memory[side][slot] = { at: now(), pos: saved };
+            return saveMemory();
+        },
+        async recallSlot(side, slot) {
+            const m = memory[side] && memory[side][slot];
+            if (!m || !m.pos) return 'nothing saved there';
+            if (!await probe(false)) return 'no diagnostic link';
+            const mv = movers[side];
+            if (!mv.info.ok) return mv.info.reason;
+            if (side === 'driver' && exit && exit.state !== 'idle') return 'easy exit is busy';
+            return mv.goTo(m.pos);
+        },
+        slots(side) { const m = memory[side] || []; return Array.from({ length: MEMORIES }, (_, i) => !!(m[i] && m[i].pos)); },
+
+        /** Heat a seat now at level 0-3 (0 = off), until the car is switched off. */
+        async heatNow(side, level) {
+            if (!ready()) return 'only in READY';
+            if (!await ensure()) return 'no diagnostic link';
+            return heat.set(side, level, 0, 'manual') ? '' : 'not possible';
+        },
+
+        /** Every 250 ms. */
+        async tick() {
+            if (stopped) return;
+            const t = now();
+            if (t - lastTick < 200) return;
+            lastTick = t;
+            await coldTick();
+            if (exit) await exit.tick();
+            if (heat && t - heatAt >= 1000) { heatAt = t; await heat.tick(ready()); }
+        },
+
+        stop() {
+            stopped = true;
+            cold = null;
+            SIDES.forEach((side) => movers[side] && movers[side].stop('app stopped'));
+        },
+
+        snapshot() {
+            const seat = (side) => {
+                const mv = movers[side];
+                return {
+                    checked: !!(mv && probeAt[side]), ok: !!(mv && mv.info.ok), reason: mv ? mv.info.reason : linkError || 'not checked yet',
+                    motors: mv ? mv.info.motors.map((x) => ({ m: x.m, fitted: x.fitted, usable: x.usable, why: x.why })) : [],
+                    busy: !!(mv && mv.busy()), lastStop: mv ? mv.lastStop : '', slots: this.slots(side),
+                    heat: heat ? heat.level(side) : 0, heatStatus: heat ? heat.status[side] : '',
+                };
+            };
+            return {
+                outdoor, ready: ready(), standstill: standstill(), condition, coldResult, linkError,
+                driver: seat('driver'), passenger: seat('passenger'),
+                exit: exit ? { state: exit.state, status: exit.status, door: exit.doorOpen } : { state: 'idle', status: '', door: null },
+                answers: Object.assign({}, answers),
+            };
+        },
+    };
+}
+
+module.exports = { createComfort, seatPlan, exteriorTemperature, validPlan, MEMORIES, DRIVING };

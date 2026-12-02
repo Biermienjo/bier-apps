@@ -9,7 +9,7 @@ rather than a list of options. Code, comments and commit messages stay in Englis
 ## Names
 
 Shown names are one family; ids, folders and logs keep the old ones: Bier Cockpit (`id7_cockpit_plus`), Bier Map
-(`robertn_waze_cluster`), Bier Route (`waze_eta_ro`), Bier Heat (`scaune_calde_ro`), Bier View (`amn_sideview`).
+(`robertn_waze_cluster`), Bier Route (`waze_eta_ro`), Bier Comfort (`scaune_calde_ro`, Bier Heat until 0.4.0), Bier View (`amn_sideview`).
 Below, the old names still mean these apps.
 
 Icons: `python3 icons/make_icons.py` draws all five (style: graphite tile, three stripes, white mark); raise the
@@ -392,3 +392,34 @@ the setting (`mapHostMode` = `bier_cluster`) and the `bc*` settings stay (only t
 - Speed number: GPU text as in 0.15.6, now the 'light' font at 150 px.
 - Off-car pictures: `test/cockpit/bier-cluster.test.js` checks the geometry; to look, composite the layers to a PNG as
   that test's renderer section does.
+
+
+## Bier Comfort (`scaune_calde_ro` 0.5.0, was Bier Heat; not tried on the car)
+Nathan (2 Dec 2026): one app to move the front seats, heat them and easy exit. Research (`../reports/iDrive 7 apps stoelen
+en ideeën.md`): with memory seats (option 459) the seat modules SMFA 0x6D / SMBF 0x6E heat the seats; Bier Heat's BDC
+path (E432 / E430, from metil31's Seat Comfort for BDC_G05) is refused by such a car, the likely reason nothing heated.
+- Written from facts only (credits in the app's NOTICE): snorkmitzumi's seat findings (CC BY-NC 4.0; their Cockpit code
+  is PolyForm Noncommercial and is not used) and NamelsMissing's seat-heating table (their code is GPL; not used).
+  Bier Comfort stays MIT.
+- `seat_link.js`: the only path to the seat modules; a gate lets out reads of a fixed list and exactly
+  `2E D7 08 <motor 0-4> <0/1/2> <1-100>` and `2E D7 14 <0-3> 00 x6` to 0x6D / 0x6E (never D719, DAFC, A703, D72C, 4006,
+  heating 254). STOP goes past the read queue.
+- `seat_mover.js`: probe (D704 initialised + learned end stops from byte 48, D708 fitted, D702 counters; implausible
+  values leave that motor alone), hold to move (max 10 s), goTo for memories (one motor after another, 3 passes,
+  8 counts, coast learned), stops on release, seat switch (D712), another motor, not standing still, no answer 2.5 s,
+  end stop (3 counts inside, predicted), wrong direction (motor then disabled), time; STOP until confirmed, then once more.
+- `seat_heat.js`: level 1-3 resent every 60 s (it lapses after ~120 s); a different level read before the resend = the
+  car's own button, then left to it; off out of READY.
+- `easy_exit.js` (Nathan's choice): driver door opens -> back `easyExitCm` (default 5, ~20 counts/cm, unverified);
+  brake (statusBrakingDriver differs from its value at the door opening, held 250 ms) -> back to where it was; moved by
+  hand in between -> stays. Off by default (`easyExit`). Door field: DoorsWindowsRoofMirrors.
+  CentralLockingSystemAndPanelStatus.statusDoorSwitchDRD.
+- Standing still = the car not in drive readiness (VehicleCondition not 8/10/12) or speed raw 0 within 2.5 s.
+- Settings kept (auto, threshold, driver, passenger, level, passenger's own); new: autoMinutes (15), easyExit, easyExitCm.
+  Memories: `seat-memory.json` next to the settings.
+- Screen: Move (hold buttons via `FS.drag`, tap = 0.4 s pulse where the kit has no onTouch; 3 memories; STOP), Heat
+  (now, per seat), Cold start (Bier Heat's page + minutes), Exit, Check (what the modules answered).
+- First on the car, parked, passenger seat first, nobody on it: open Check, then one short hold. Unverified on a G20:
+  the module addresses, the u16 byte order (big-endian assumed; a wrong one shows as "not plausible" and nothing moves),
+  plus = forward/up/upright, and the heating write. Tests: `node test/bier-comfort/bier-comfort.test.js`,
+  `node test/bier-comfort/screen.test.js`.

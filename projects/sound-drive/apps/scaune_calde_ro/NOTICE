@@ -1,5 +1,10 @@
-Scaune calde — implementare proprie, MIT.
+Bier Comfort (was Bier Heat, before that metil31's Seat Comfort / "Scaune calde") - own implementation, MIT.
 
-Referință de interoperabilitate și inspirație:
-NamelsMissing/mgu-apps, Heating Comfort, documentația pentru BDC_G05.
-https://github.com/NamelsMissing/mgu-apps/tree/main/apps/g21_wheelheat
+Facts used, no code copied:
+- Seat movement: snorkmitzumi, "Driving BMW G-series front seats from the head unit" (CC BY-NC 4.0),
+  https://github.com/snorkmitzumi/idrive-apps/blob/main/docs/seats-ista-findings.md
+  (seat module addresses, D702 / D704 / D708 / D712, the 2E D7 08 motor command, what never to send).
+- Seat heating on the seat modules: NamelsMissing/mgu-apps, docs/sgbd-seat-heating.md and Heating Comfort's car tests,
+  https://github.com/NamelsMissing/mgu-apps (D714 levels, the ~120 s lapse, action 254 never).
+- The driver's door field (DoorsWindowsRoofMirrors.CentralLockingSystemAndPanelStatus.statusDoorSwitchDRD):
+  snorkmitzumi/idrive-apps shared/ambient_config (MIT).

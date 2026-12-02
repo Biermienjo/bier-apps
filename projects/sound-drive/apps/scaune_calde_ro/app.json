@@ -1,8 +1,8 @@
 {
   "id": "scaune_calde_ro",
-  "title": "Bier Heat",
-  "description": "Automatic front-seat heating on startup below an outside temperature, with its own temperature and level for the driver and the front passenger.",
-  "version": "0.4.0",
+  "title": "Bier Comfort",
+  "description": "The front seats: move them (hold to move, three memories a seat), heat them through their seat modules (now, or by itself at a cold start) and easy exit for the driver.",
+  "version": "0.5.0",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",
@@ -13,13 +13,15 @@
     "de.bmw.infrastructure.VehicleCondition": {"VehicleCondition": "s"},
     "de.bmw.infrastructure.EnvironmentalInformation": {"ExteriorTemperature": "s"},
     "de.bmw.infotainment.vehicle.Vehicle2": {"statusCarSpeed2": "rs"},
+    "de.bmw.body.DoorsWindowsRoofMirrors": {"_optional": "easy exit: the driver's door", "CentralLockingSystemAndPanelStatus": "s"},
+    "de.bmw.chassis.VehicleStabilizationManagement": {"_optional": "easy exit: the brake pedal brings the seat back", "StabilizationManagement": "s"},
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {"_instances": "SystemFunctionsInternalTasuInst1", "_methods": ["sendTasuRequest"], "_broadcasts": ["sendTasuResponse"]}
   },
   "screens": [
     {
       "name": "MAIN",
       "kind": "canvas",
-      "title": "Bier Heat",
+      "title": "Bier Comfort",
       "fullscreen": true,
       "buttons": [
         ["BTN_AUTO", "Auto on/off"],
@@ -46,6 +48,9 @@
     {"key": "passenger", "label": "Front passenger seat", "type": "bool", "default": true, "hidden": true},
     {"key": "level", "label": "Level", "type": "number", "default": 2, "hidden": true},
     {"key": "passengerThreshold", "label": "Passenger: outside threshold", "type": "number", "default": null, "hidden": true},
-    {"key": "passengerLevel", "label": "Passenger: level", "type": "number", "default": 0, "hidden": true}
+    {"key": "passengerLevel", "label": "Passenger: level", "type": "number", "default": 0, "hidden": true},
+    {"key": "autoMinutes", "label": "Cold start: heat for (minutes)", "type": "number", "default": 15, "hidden": true},
+    {"key": "easyExit", "label": "Easy exit (driver)", "type": "bool", "default": false, "hidden": true},
+    {"key": "easyExitCm", "label": "Easy exit: how far back (cm)", "type": "number", "default": 5, "hidden": true}
   ]
 }

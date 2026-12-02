@@ -102,8 +102,12 @@ class SeatMover {
      * stops ahead of the target by what it learned it runs on after a stop, then gets at most one correction, and
      * only when the error is larger than such a run-on (a shorter correction cannot be done, it only overshoots the
      * other way). Before, up to three passes each could reverse.
+     * 0.5.7 (the car's log: a look takes 0.8-1.9 s, the seat ~23 counts a second): when the target comes before the
+     * next look, the STOP is timed from the speed instead of waiting for that look. o.correct false: no correction
+     * (easy exit's way back, where a centimetre does not matter).
      */
-    goTo(targets) {
+    goTo(targets, o) {
+        const correct = !(o && o.correct === false);
         if (this.run) return Promise.resolve('busy');
         const run = this.run = { kind: 'goto', cancel: '' };
         const started = this.now();
@@ -119,6 +123,7 @@ class SeatMover {
                     const dir = target > here ? PLUS : MINUS;
                     const left = RUN_MAX_MS - (this.now() - started);
                     if (left <= 0) return 'time';
+                    if (pass === 1 && !correct) break;
                     if (pass === 1) {
                         // the correction: a pulse timed from the speed and run-on just measured, because the position
                         // may only be read after a short move is already past its target; too short to time: as close
@@ -134,9 +139,11 @@ class SeatMover {
                     }
                     const r = await this._drive(d.m, dir, left, (p, rate, cycle, fresh) => {
                         if (!fresh) return '';
-                        const c = this.coast[d.m];
-                        const ahead = c !== null ? c : 2 + Math.abs(rate) * cycle;
-                        return (dir === PLUS ? p + ahead >= target : p - ahead <= target) ? 'target' : '';
+                        const c = this.coast[d.m] !== null ? this.coast[d.m] : 2;
+                        const remain = (dir === PLUS ? target - p : p - target) - c;    // still to go before STOP is sent
+                        if (remain <= 0) return 'target';
+                        const v = Math.abs(rate);
+                        return v > 0 && remain / v < cycle * 1.1 ? Math.round(remain / v) : '';   // before the next look: timed
                     });
                     if (r.why !== 'target') return r.why;
                     if (r.rate > 0) this.speed[d.m] = r.rate;
@@ -251,8 +258,19 @@ class SeatMover {
                 why = 'wrong direction';
                 x.usable = false; x.why = 'moved the wrong way';
             } else {
-                // the caller's reason first (a target is always inside the end stops), then the end stop and the time
+                // the caller's reason first (a target is always inside the end stops), then the end stop and the time;
+                // a number: stop that many ms from now (0.5.7), checking only cancel and standing still meanwhile
                 why = shouldStop(p, rate, cycle, !!ps) || '';
+                if (typeof why === 'number') {
+                    const wait = why, tw = this.now();
+                    why = '';
+                    while (!why && this.now() - tw < wait) {
+                        await this.sleep(Math.max(1, Math.min(40, wait - (this.now() - tw))));
+                        if (run && run.cancel) why = run.cancel;
+                        else if (!this.speedOk()) why = 'not standing still';
+                    }
+                    if (!why) { why = 'target'; p = Math.round(p + (dir === PLUS ? 1 : -1) * Math.abs(rate) * (this.now() - t)); }
+                }
                 if (!why && ps && (dir === PLUS ? p + Math.abs(rate) * cycle >= x.plus - EDGE : p - Math.abs(rate) * cycle <= x.minus + EDGE)) why = 'end stop';
                 else if (!why && t - t0 > maxMs) why = 'time';
             }

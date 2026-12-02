@@ -49,7 +49,7 @@ function createComfort(o) {
     const { settings, log } = o;
     const now = o.now || Date.now;
     let condition, speed, speedAt = 0, outdoor = null, tempAt = 0, stopped = false, gear = null;
-    let readyLeftAt = 0, doorOpen = null, lastBrake;          // 0.5.3: easy exit
+    let readyLeftAt = 0, doorOpen = null, lastBrake, doorOpenedAt = 0;          // 0.5.3: easy exit
     let linkTryAt = 0, prepareAt = 0, dsc = null, watchUntil = 0;
     let armed = o.marker.load();
     let cold = null, coldResult = 'waiting for a cold start';
@@ -64,8 +64,12 @@ function createComfort(o) {
     // (Nathan gets out with the car still in READY: it switches itself off only after the door opened)
     const standstill = () => (condition !== undefined && DRIVING.indexOf(condition) < 0) ||
         (speed === 0 && (now() - speedAt <= SPEED_FRESH_MS || doorOpen === true)) || gear === 'P';
-    /** A door opening now means getting out: the car is in READY or was less than a minute ago. */
-    const afterDrive = () => condition === 10 || (readyLeftAt > 0 && now() - readyLeftAt < 60000);
+    /**
+     * A door opening now means getting out: the car is in READY, or left it less than a minute ago and the door has not
+     * been opened since (0.5.7: getting back in within the minute is not getting out).
+     */
+    const afterDrive = () => condition === 10 ||
+        (readyLeftAt > 0 && now() - readyLeftAt < 60000 && doorOpenedAt <= readyLeftAt);
     const ready = () => condition === 10;
 
     /** The link and the parts on it, once (the diagnostic proxy comes up asynchronously). */
@@ -188,8 +192,11 @@ function createComfort(o) {
         /** A setting changed: the cold-start rule is weighed again while the car is in READY (0.5.1). */
         settingsChanged(key) { if (RULE_KEYS.indexOf(key) >= 0 && ready() && !stopped) planCold(); },
         observeDoor(open) {
+            const opening = open === true && doorOpen !== true;
+            const eligible = opening ? afterDrive() : undefined;
+            if (opening) doorOpenedAt = now();
             if (open === true || open === false) doorOpen = open;
-            if (exit) exit.door(open); else if (open !== null) ensure().then(() => exit && exit.door(open));
+            if (exit) exit.door(open, eligible); else if (open !== null) ensure().then(() => exit && exit.door(open, eligible));
         },
         /** statusBrakingDriver: shown, and used only while the DSC gives nothing (0.5.4). */
         observeBrake(raw) { lastBrake = raw; if (exit && !(dsc && dsc.pressed() !== null)) exit.brake(raw); },

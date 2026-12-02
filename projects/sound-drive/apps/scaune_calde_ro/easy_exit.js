@@ -80,10 +80,14 @@ class EasyExit {
     }
 
     /** The driver's door: true open, false closed, null unknown. */
-    door(open) {
+    /** eligible: whether this opening counts as getting out (the caller knows; else o.afterDrive() decides). */
+    door(open, eligible) {
         if (open !== this.doorOpen) this.activeAt = this.now();
         if (open === true && this.doorOpen !== true) {
-            if (this.afterDrive()) this.doorAt = this.now();
+            // 0.5.7 (car log): an opening while the seat is back (getting in again) is not kept for later: it sent the
+            // seat back again 6 s after the brake had brought it forward
+            const counts = eligible !== undefined ? eligible : this.afterDrive();
+            if (counts && this.state === 'idle') this.doorAt = this.now();
             else if (this.state === 'idle') this.status = 'door opened, not after a drive: nothing';
         }
         if (open === true || open === false) this.doorOpen = open;
@@ -164,7 +168,7 @@ class EasyExit {
             this.pressedSince = null; this.startedAt = null; this.wantAt = null;
             this.state = 'going back';
             this.status = 'going back for getting out';
-            const why2 = await this.mover.goTo({ 0: target });
+            const why2 = await this.mover.goTo({ 0: target }, { correct: false });
             if (why2 !== 'done') { this._idle('stopped: ' + why2); return; }
             const after = await this.mover.positions();
             this.outAt = after ? after[0] : target;
@@ -200,6 +204,7 @@ class EasyExit {
     _idle(status) {
         const was = this.home !== null;
         this.state = 'idle';
+        this.doorAt = null;
         this.status = status;
         this.home = null; this.outAt = null; this.brakeRest = null; this.needRelease = false;
         this.pressedSince = null; this.startedAt = null; this.wantAt = null;

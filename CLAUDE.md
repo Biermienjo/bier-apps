@@ -528,3 +528,10 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   under 1 km/h is 0, and the selector in P (VehicleInformation.statusGearboxDrive.statusActualStageDrive, P or 1)
   counts as standing still on its own. The Car chip shows the gear. If it still does nothing: ask what the Exit page's
   bottom line and the Car chip say right after the door opens.
+- 0.5.7, from the car's log (2 Dec 20:18-20:19): out at the door 33167 -> 33075, forward on the brake to 33172 (home
+  33167), then 6 s later back again and a 28 ms pulse forward. Cause: Nathan opened the door to get back in within a
+  minute of leaving READY; the opening came while the seat was out and was kept until the seat was home. Now an opening
+  counts only while idle, is dropped on going idle, and after leaving READY only the first opening counts. Also from the
+  log: a look takes 0.8-1.9 s (UDS over TASU is slow) and the seat runs ~23 counts/s, so a stop waited a whole look past
+  its target; when the target comes before the next look the STOP is now timed from the speed. The way back for
+  getting out gets no correction. Test: the replay in `test/bier-comfort/bier-comfort.test.js` (seat timed as the car's).

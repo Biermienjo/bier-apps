@@ -303,3 +303,20 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
 0.14.6: `mapHostMode` `oem_size`: hosted rectangle at BMW's map window size (panel x 500-1400, y 108-568, plus mapExtendLeft), no mask. Nathan asked for it after FullView/Lite missed. Not tried on the car.
 
 0.14.7: dropped `oem_size` (rectangle, not what Nathan wants: the slanted OEM window shape). Instead setting `mapMaskShape` (1/2/3 = cluster-render mask_mode on FullView's rectangle, + mapExtendLeft) so Nathan can photograph each shape in the car. mask 3 gave an oval in 0.14.3; 2 and 1 untested against his green line.
+
+## Bier Cluster (Bier Cockpit 0.15.0, not tried on the car)
+
+Nathan asked for his own cluster design over everything ("Aurora", dark blue with glow): setting `mapHostMode` =
+`bier_cluster`. `bier_cluster.js` draws, `overlay_renderer.js` (`_paintBierCluster`) owns the layers, `reader_link.js` asks
+the Bier Route Reader ('limit', 'alert') for Waze's limit and alerts (Cockpit has no limit itself, so it needs Bier Route's
+reader tool). Layout: speed ring left (red above the limit, limit sign in its gap), outer ring = RPM when the engine runs
+(rpm > 500, off under 250) and Power % (hvKw / `bcMaxKw`, blue drive, green regen) when electric, map window in the middle
+(hosted in a see-through hole of the half-size background layer, no mask: the same way bimmer-lab/apps (MIT) does it),
+turn pill above and Waze alert chip under the map, arrival and a big music card with the album art on the right, accu and
+fuel range as small rings, temperatures (oil, water, accu) in one line. BMW's bottom strip (y >= 660: gear, range, warning
+lights such as the seat belt at x 587-626, y 663-700) is never covered (`bcKeepStrip`). Pixel memory about 8 of 16 MB.
+Not available: fuel level (only the fuel range `frangeKm` is read), outside temperature (`outsideTempC` is not a signal
+yet). Look at the layout off-car: render the layers to a PNG (see `test/cockpit/bier-cluster.test.js` for the harness).
+Inspiration (licences checked 2 Dec 2026): ALMSTRA/idv7lol (GPL-3.0-or-later, themes + editor), bimmer-lab/apps (MIT,
+Cluster Themes: GT3, M view with an oval map window, Vector with a music panel, ...). No code copied; credit them if some is.
+Test: `node test/cockpit/bier-cluster.test.js`.

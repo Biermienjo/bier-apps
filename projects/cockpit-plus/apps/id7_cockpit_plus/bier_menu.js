@@ -196,6 +196,18 @@ module.exports = {
         "setting": "mapHostMode"
       },
       {
+        "setting": "bcKeepStrip"
+      },
+      {
+        "setting": "bcAlerts"
+      },
+      {
+        "setting": "bcMaxKw"
+      },
+      {
+        "setting": "bcRedline"
+      },
+      {
         "setting": "mapMaskShape"
       },
       {

@@ -27,6 +27,8 @@ const fs = require('fs');
 const path = require('path');
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Canvas } = require('./kit/canvas');
+const bierCluster = require('./bier_cluster');
+const { ReaderLink } = require('./reader_link');
 const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage } = require('./kit/i18n');
 const { installStockBmwFonts, getFontSource } = require('./bmw_font');
@@ -750,6 +752,9 @@ class OverlayRenderer {
         this._iceChgState = {};
         this._backdropCache = null;
         this.hostConfigKey = '';
+        this.mapBier = false;
+        this.readerLink = new ReaderLink();
+        this.bcState = {};
         this.userMapMode = 'fullview_dials';
         this.hostModeActive = 'native';
         this.crHostLayers = false;
@@ -787,6 +792,12 @@ class OverlayRenderer {
     }
 
     _fullviewHostRect() {
+        if (this.mapBier) {
+            // 0.15.0: Bier Cluster: the map in its own window (a see-through hole in the background layer)
+            const ms = this._parseMapTargetSize(), m = bierCluster.mapRect();
+            const srcH = Math.max(32, ms.h & ~7), srcW = Math.min(ms.w, Math.max(32, Math.round(srcH * m.w / m.h / 4) * 4));
+            return { target: 'map', x: m.x, y: m.y, w: m.w, h: m.h, src_x: Math.floor((ms.w - srcW) / 4) * 2, src_y: 0, src_w: srcW, src_h: srcH, shown: 1 };
+        }
         // Stretch hosted map across y=0..668 (video shaders strictly discard side bottom & GEAR_WIN 1380..1460, y>=656).
         const ms = this._parseMapTargetSize();
         const dstH = 668;
@@ -813,12 +824,12 @@ class OverlayRenderer {
             ? 'native'
             : ((mode === 'center_panel' || mode === 'center') ? 'center_panel' : 'fullview_dials');
         this.userMapMode = cleanMode;
-        const canShaderHost = Boolean(panelAllowed) && (!this.ready || this.crHostMask);
+        const canShaderHost = Boolean(panelAllowed) && (!this.ready || this.crHostMask || (this.mapBier && this.crHostLayers));
         let effectiveMode = 'native';
         let maskModeNum = 0;
         if (canShaderHost && cleanMode === 'fullview_dials') {
             effectiveMode = 'fullview_dials';
-            maskModeNum = this.crHostMask ? (this.mapMaskShape || 1) : 0;
+            maskModeNum = (this.crHostMask && !this.mapBier) ? (this.mapMaskShape || 1) : 0;
         }
         this.hostModeActive = effectiveMode;
 
@@ -830,7 +841,7 @@ class OverlayRenderer {
         this.bezelMaskMode = maskModeNum === 1 ? 'dials' : (maskModeNum === 2 ? 'center' : (maskModeNum === 3 ? 'standby' : 'off'));
         if (!this.cr) return;
 
-        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (Number(this.mapExtendLeft) || 0) + 'm' + (this.mapMaskShape || 1);
+        const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0') + '|' + (Number(this.mapExtendLeft) || 0) + 'm' + (this.mapMaskShape || 1) + (this.mapBier ? 'B' : '');
         if (key === this.hostConfigKey) return;
         this.hostConfigKey = key;
 
@@ -844,6 +855,57 @@ class OverlayRenderer {
         } else if (typeof this.cr.unhost === 'function') {
             this.cr.unhost('map');
         }
+    }
+
+    _hideBierCluster() {
+        Object.keys(bierCluster.LAYERS).forEach((k) => this._setVisible('bc_' + k, false));
+    }
+
+    /** Bier Cluster (0.15.0): the own design over the whole cluster; see bier_cluster.js. */
+    _paintBierCluster(s, t, units, media, guide, eta, now) {
+        const keep = s.bcKeepStrip !== false, L = bierCluster.layout(keep), st = this.bcState;
+        const link = this.readerLink;
+        link.poll(now, true, s.bcAlerts !== false);
+        const speed = typeof t.speedKmh === 'number' && isFinite(t.speedKmh) ? (t.speedKmh < 0.8 ? 0 : t.speedKmh) : null;
+        const rpm = typeof t.rpm === 'number' && isFinite(t.rpm) ? t.rpm : 0;
+        st.engineOn = st.engineOn ? rpm > 250 : rpm > 500;           // a little hysteresis, so the ring does not flicker
+        const limit = link.limit(now), alert = s.bcAlerts !== false ? link.alert(now) : null;
+        const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+        const data = {
+            speed, limit, engineOn: st.engineOn, rpm, redlineRpm: Number(s.bcRedline) || 6500, hvKw: num(t.hvKw), maxKw: Number(s.bcMaxKw) || 100,
+            soc: num(t.soc), rangeE: num(t.erangeKm), rangeF: num(t.frangeKm), media: media && media.active ? media : null,
+            eta: null,
+        };
+        if (eta) {
+            const mins = typeof eta.remainSec === 'number' && eta.remainSec > 0 ? Math.max(1, Math.round(eta.remainSec / 60)) : null;
+            const km = typeof eta.remainMeters === 'number' && eta.remainMeters > 0 ? (units === 'imperial' ? (eta.remainMeters / 1609.344).toFixed(1) + ' mi' : (eta.remainMeters / 1000).toFixed(1).replace('.', ',') + ' km') : '';
+            data.eta = { text: eta.text || '', remain: [mins !== null ? mins + ' min' : '', km].filter(Boolean).join(' \u00B7 ') };
+        }
+        const temps = { oil: num(t.oilTempC), coolant: num(t.coolantTempC), batt: num(t.battTempC), outside: num(t.outsideTempC) };
+        const show = (name, vis) => this._setVisible('bc_' + name, vis);
+        const get = (name, extra) => this._ensureOrLocal('bc_' + name, Object.assign({ target: 'panel', visible: true, z: 11 }, L[name], extra || {}));
+        // background: half size, drawn once (again if the strip setting changes)
+        const bg = get('bg', { z: 8 });
+        const bgKey = keep ? 'k' : 'f';
+        if (bg._bcKey !== bgKey || (this.cr && !bg.prevBuf)) {
+            bierCluster.paintBackground(bg.cv, keep);
+            bg._bcKey = bgKey; this._upload('bc_bg', true);
+        }
+        show('bg', true);
+        const draw = (name, key, fn, extra) => {
+            const l = get(name, extra);
+            if (key !== l._bcKey || (this.cr && !l.prevBuf)) { const on = fn(l.cv); l._bcKey = key; l._bcOn = on !== false; this._upload('bc_' + name); }
+            show(name, l._bcOn !== false);
+        };
+        const sp = data.speed === null ? -1 : Math.round(data.speed);
+        draw('speed', [sp, limit, data.engineOn ? 1 : 0, Math.round(rpm / 25), data.hvKw === null ? 'x' : Math.round(data.hvKw)].join('|'), (cv) => bierCluster.paintSpeed(cv, data));
+        const mk = media && media.active ? [media.title, media.artist, media.cover && media.cover.id, media.coverRev, typeof media.remainSec === 'number' ? Math.ceil(media.remainSec / 2) : -1].join('~') : '-';
+        draw('right', [mk, data.eta ? data.eta.text + data.eta.remain : '-', data.soc === null ? 'x' : Math.round(data.soc), data.rangeE === null ? 'x' : Math.round(data.rangeE), data.rangeF === null ? 'x' : Math.round(data.rangeF)].join('|'),
+            (cv) => bierCluster.paintRight(cv, data, blitCoverArt));
+        draw('turn', guide ? [guide.dist, guide.unit, guide.road, guide.kind, guide.dir].join('|') : '-', (cv) => bierCluster.paintTurn(cv, guide, (c, g, x, y, sc, fg, bgc) => drawArrow(c, g, x, y, sc, fg, bgc)));
+        draw('alert', alert ? alert.label + alert.distance : '-', (cv) => bierCluster.paintAlert(cv, alert));
+        draw('temps', [temps.oil, temps.coolant, temps.batt, temps.outside, units].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join('|'), (cv) => bierCluster.paintTemps(cv, temps, units === 'imperial' ? 'F' : 'C'));
+        this.lastSummary.bierCluster = { on: true, limit, engineOn: data.engineOn, reader: link.lastError || 'ok' };
     }
 
     canUsePanel() {
@@ -928,8 +990,8 @@ class OverlayRenderer {
             y: opts.y,
             w: opts.w,
             h: opts.h,
-            iw: opts.w,
-            ih: opts.h,
+            iw: opts.iw || opts.w,
+            ih: opts.ih || opts.h,
             visible: opts.visible !== false,
             contend: opts.contend !== undefined ? opts.contend : true,
         });
@@ -938,7 +1000,7 @@ class OverlayRenderer {
             ref,
             target: opts.target,
             rect: { x: opts.x, y: opts.y, w: opts.w, h: opts.h },
-            cv: new Canvas(opts.w, opts.h),
+            cv: new Canvas(opts.iw || opts.w, opts.ih || opts.h),
             prevBuf: null,
             visible: opts.visible !== false,
         };
@@ -1089,6 +1151,7 @@ class OverlayRenderer {
 
         this._readClusterRenderStatus(now);
         // 0.14.7: cluster-render's three mask shapes, picked in the car: 1 FullView, 2 Center (with the pocket for BMW's speed), 3 standby contour
+        this.mapBier = s.mapHostMode === 'bier_cluster';
         this.mapMaskShape = [1, 2, 3].includes(Number(s.mapMaskShape)) ? Number(s.mapMaskShape) : 1;
         this.mapExtendLeft = Number(s.mapExtendLeft);
         if (!Number.isFinite(this.mapExtendLeft)) this.mapExtendLeft = 70;
@@ -1426,7 +1489,13 @@ class OverlayRenderer {
         };
 
         // 1. CLUSTER PANEL LAYERS (slot 0x203)
-        if (panelAllowed) {
+        if (!(panelAllowed && this.mapBier)) this._hideBierCluster();
+        if (panelAllowed && this.mapBier) {
+            PANEL_ALL_LAYERS.forEach((n) => this._setVisible(n, false));
+            this._setSpeedGpuVisible(false);
+            if (this._lastSpeedCtx) this._lastSpeedCtx.show = false;
+            this._paintBierCluster(s, t, units, media, turnCardGuide, clusterEtaObj, now);
+        } else if (panelAllowed) {
             // 1a. Zone 1: Below Speed Indicator (392..606, 445..529; clear gap under speed & above traffic light sign)
             if (showBelowSpeed) {
                 const bsRect = resolveWidgetRect(layoutState, 'below_speed', BELOW_SPEED_BASE, cx, cy, {

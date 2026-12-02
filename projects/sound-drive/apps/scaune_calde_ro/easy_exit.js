@@ -21,6 +21,7 @@
 
 const COUNTS_PER_CM = 20;           // forward / back motor, about (snorkmitzumi's G26: ~544 counts over the travel)
 const MOVED_BY_HAND = 15;
+const HOME_SNAP = 20;               // 0.5.5: within this of the last home, the last home is kept (no creeping)
 const BRAKE_CONFIRM_MS = 100;
 const DOOR_KEEP_MS = 8000;          // a door opening waits this long for the seat to be ready
 const RETURN_KEEP_MS = 20000;       // a brake / start waits this long
@@ -64,6 +65,7 @@ class EasyExit {
         this.doorOpen = null;
         this.doorAt = null;             // when a door opening that waits to be acted on came
         this.home = null;
+        this.lastHome = null;           // where the seat came back to last time (0.5.5)
         this.outAt = null;
         this.brakeNow = null;
         this.brakeRest = null;          // the released value
@@ -155,7 +157,8 @@ class EasyExit {
             const x = this.mover.info.motors[0];
             const target = Math.max(x.minus + 3, pos[0] - Math.round(this.cm() * COUNTS_PER_CM));
             if (pos[0] - target < 10) { this.status = 'the seat is already back'; return; }
-            this.home = pos[0];
+            // a return that ended a few counts off must not become the new home: each exit would creep a little
+            this.home = this.lastHome !== null && Math.abs(pos[0] - this.lastHome) <= HOME_SNAP ? this.lastHome : pos[0];
             this.brakeRest = this.brakeNow !== null && brakingOf(this.brakeNow) !== true ? this.brakeNow : null;
             this.needRelease = this.brakeNow === null || brakingOf(this.brakeNow) === true;
             this.pressedSince = null; this.startedAt = null; this.wantAt = null;
@@ -189,6 +192,7 @@ class EasyExit {
             this.state = 'coming forward';
             this.status = this.wantBy + ': back to your position';
             const why2 = await this.mover.goTo({ 0: this.home });
+            if (why2 === 'done') this.lastHome = this.home;
             this._idle(why2 === 'done' ? 'back in your position' : 'stopped: ' + why2);
         }
     }
@@ -204,15 +208,18 @@ class EasyExit {
 
     _save() {
         if (!this.store) return;
-        try { this.store.save(this.state === 'out' ? { home: this.home, outAt: this.outAt, at: this.now() } : null); } catch (e) { this.log.warn('easy exit: ' + e); }
+        const v = this.state === 'out' ? { home: this.home, outAt: this.outAt, at: this.now(), lastHome: this.lastHome }
+            : this.lastHome !== null ? { lastHome: this.lastHome } : null;
+        try { this.store.save(v); } catch (e) { this.log.warn('easy exit: ' + e); }
     }
 
     _restore() {
         if (!this.store) return;
         let s = null;
         try { s = this.store.load(); } catch (e) { s = null; }
+        if (s && Number.isFinite(s.lastHome)) this.lastHome = s.lastHome;
         if (!s || !Number.isFinite(s.home) || !Number.isFinite(s.outAt) || !Number.isFinite(s.at)) return;
-        if (Math.abs(this.now() - s.at) > SAVED_KEEP_MS) { try { this.store.save(null); } catch (e) { /* kept */ } return; }
+        if (Math.abs(this.now() - s.at) > SAVED_KEEP_MS) { try { this.store.save(this.lastHome !== null ? { lastHome: this.lastHome } : null); } catch (e) { /* kept */ } return; }
         this.home = s.home; this.outAt = s.outAt;
         this.state = 'out';
         this.status = 'back (from before); brake or start brings it forward';

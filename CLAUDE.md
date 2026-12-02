@@ -513,3 +513,12 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   while the Exit page is open (`brake_dsc.js`). Not while a seat move runs. The Exit page shows "pressed / released,
   bar, mm" or "DSC no answer", then the signal's raw value. Unknown: whether the DSC answers with the car off; if not,
   the start still brings the seat back.
+- 0.5.5 (car, Dec 2026): easy exit moved the seat back and forth in small pieces and it still ended beside Nathan's
+  position. `goTo` had up to three passes a motor, each free to reverse; the stop was predicted from a guessed run-on
+  (2 counts) plus one look's travel, and a look was three reads. Now: the position every look (states and switches
+  every second look, 60 ms apart), the run-on learned from where the motor came to rest, one main run and at most one
+  correction, timed from the measured speed (and skipped when it would be shorter than the run-on). Easy exit keeps
+  its last home when the seat is within 20 counts of it, so small misses do not creep. The log
+  (`/var/opt/public/oap/oap_*/data/scaune_calde_ro.log`, lines "seat driver motor 0") now has each run's time and
+  look interval: ask for it if a move still misses. Off-car comparison: a stand-in seat in the test (speed, answer
+  time, run-on); the old way went -+-+ on it.

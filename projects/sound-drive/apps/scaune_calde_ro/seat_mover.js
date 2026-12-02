@@ -23,7 +23,7 @@ const MOTORS = [
     { m: 4, key: 'KHV', name: 'Headrest', plus: 'Up', minus: 'Down' },
 ];
 const PLUS = 1, MINUS = 2, STOP = 0, POWER = 100;
-const POLL_MS = 100;
+const POLL_MS = 60;
 const HOLD_MAX_MS = 10000, RUN_MAX_MS = 60000, SILENT_MS = 2500, START_MS = 1500;
 const EDGE = 3;                 // keep this many counts inside the learned end stops
 const CLOSE = 8;                // a target this close is reached
@@ -43,7 +43,10 @@ class SeatMover {
         this.log = o.log || { info() {}, warn() {} };
         this.info = { ok: false, reason: 'not checked yet', motors: [] };
         this.pos = [];
-        this.coast = MOTORS.map(() => 2);      // learned: how far a motor goes on after STOP
+        // learned per motor (0.5.5): how far it goes on after the reading that decided to stop (the STOP's way there
+        // and the motor running down); null until the first stop
+        this.coast = MOTORS.map(() => null);
+        this.speed = MOTORS.map(() => null);     // counts per ms while running, measured on the last move
         this.run = null;                         // { kind, cancel, held }
         this.lastStop = '';
     }
@@ -93,8 +96,12 @@ class SeatMover {
     release() { if (this.run && this.run.kind === 'hold') this.run.held = false; }
 
     /**
-     * To a stored position: targets { motor: counter } (only usable motors), one motor after another, up to three
-     * passes each, 8 counts close is reached. Resolves with 'done' or why it stopped.
+     * To a stored position: targets { motor: counter } (only usable motors), one motor after another. Resolves with
+     * 'done' or why it stopped.
+     * 0.5.5 (Nathan: the seat went back and forth in small pieces and still ended beside his position): each motor
+     * stops ahead of the target by what it learned it runs on after a stop, then gets at most one correction, and
+     * only when the error is larger than such a run-on (a shorter correction cannot be done, it only overshoots the
+     * other way). Before, up to three passes each could reverse.
      */
     goTo(targets) {
         if (this.run) return Promise.resolve('busy');
@@ -105,25 +112,40 @@ class SeatMover {
                 if (!(d.m in targets) || !this.usable(d.m)) continue;
                 const x = this.info.motors[d.m];
                 const target = Math.max(x.minus + EDGE, Math.min(x.plus - EDGE, Math.round(targets[d.m])));
-                for (let pass = 0; pass < 3; pass++) {
+                for (let pass = 0; pass < 2; pass++) {
                     const here = await this._position(d.m);
                     if (here === null) return 'no position';
                     if (Math.abs(here - target) <= CLOSE) break;
                     const dir = target > here ? PLUS : MINUS;
                     const left = RUN_MAX_MS - (this.now() - started);
                     if (left <= 0) return 'time';
+                    if (pass === 1) {
+                        // the correction: a pulse timed from the speed and run-on just measured, because the position
+                        // may only be read after a short move is already past its target; too short to time: as close
+                        // as it gets
+                        const rate = this.speed[d.m], c = this.coast[d.m] || 0;
+                        if (!rate) break;
+                        const ms = Math.round((Math.abs(target - here) - 1.5 * c) / rate);      // a pulse also waits for its start: on the short side
+                        if (ms < 20) break;
+                        const why = await this._pulse(d.m, dir, Math.min(ms, 3000));
+                        if (why !== 'done') return why;
+                        await this._settled(d.m);
+                        break;
+                    }
                     const r = await this._drive(d.m, dir, left, (p, rate, cycle, fresh) => {
                         if (!fresh) return '';
-                        const ahead = this.coast[d.m] + Math.abs(rate) * cycle;
+                        const c = this.coast[d.m];
+                        const ahead = c !== null ? c : 2 + Math.abs(rate) * cycle;
                         return (dir === PLUS ? p + ahead >= target : p - ahead <= target) ? 'target' : '';
                     });
                     if (r.why !== 'target') return r.why;
-                    // how far it went on after STOP: learned for the next stop of this motor
-                    await this.sleep(250);
-                    const after = await this._position(d.m);
+                    if (r.rate > 0) this.speed[d.m] = r.rate;
+                    // where it came to rest, against the reading that stopped it: learned for this motor's next stop
+                    const after = await this._settled(d.m);
                     if (after !== null && r.pos !== null) {
-                        const over = Math.abs(after - r.pos);
-                        this.coast[d.m] = Math.max(0, Math.min(40, Math.round((this.coast[d.m] + over) / 2)));
+                        const over = Math.min(150, Math.abs(after - r.pos));
+                        const c = this.coast[d.m];
+                        this.coast[d.m] = c === null ? over : Math.round((c + over) / 2);
                     }
                 }
             }
@@ -141,6 +163,39 @@ class SeatMover {
     }
 
     async _position(m) { const p = await this.positions(); return p ? p[m] : null; }
+
+    /** A timed run for a correction: started, stopped after ms (checked every 40 ms: cancel, standing still). */
+    async _pulse(m, dir, ms) {
+        if (!this.usable(m)) return 'not usable';
+        if (!this.speedOk()) return 'not standing still';
+        const x = this.info.motors[m], here = this.pos[m];
+        const room = dir === PLUS ? x.plus - EDGE - here : here - (x.minus + EDGE);
+        if (here === null || room <= (this.coast[m] || 0) + (this.speed[m] || 0) * ms) return 'end stop';
+        const run = this.run;
+        if (!await this.link.write(this.side, [0xD7, 0x08, m, dir, POWER])) { await this._stopMotor(m); return 'refused'; }
+        const t0 = this.now();
+        let why = '';
+        while (!why && this.now() - t0 < ms) {
+            await this.sleep(Math.min(40, ms - (this.now() - t0)));
+            if (run && run.cancel) why = run.cancel;
+            else if (!this.speedOk()) why = 'not standing still';
+        }
+        await this._stopMotor(m);
+        this.log.info('seat ' + this.side + ' motor ' + m + (dir === PLUS ? ' +' : ' -') + ': pulse ' + ms + ' ms from ' + here + (why ? ' (' + why + ')' : ''));
+        return why || 'done';
+    }
+
+    /** The counter once the motor has run down (two readings alike, at most ~1 s). */
+    async _settled(m) {
+        let last = null;
+        for (let i = 0; i < 6; i++) {
+            await this.sleep(i ? 150 : 200);
+            const p = await this._position(m);
+            if (p !== null && last !== null && Math.abs(p - last) <= 1) return p;
+            if (p !== null) last = p;
+        }
+        return last;
+    }
 
     /** Tells a motor STOP until the module says yes (at most ~1 s), and once more. */
     async _stopMotor(m) {
@@ -170,14 +225,17 @@ class SeatMover {
             await this._stopMotor(m);
             return { why: 'refused', pos: start };
         }
-        let why = '', p = start, lastP = start, lastT = t0, rate = 0, cycle = POLL_MS, heard = t0;
+        let why = '', p = start, lastP = start, lastT = t0, rate = 0, cycle = POLL_MS, heard = t0, n = 0;
         while (!why) {
             await this.sleep(POLL_MS);
-            const st = await this.link.read(this.side, [0xD7, 0x08]);
-            const sw = await this.link.read(this.side, [0xD7, 0x12]);
+            // 0.5.5: the position every look, the motor states and seat switches every second look: the position
+            // comes about twice as often, so a stop lands closer to where it was meant to
+            const full = n++ % 2 === 0;
+            const st = full ? await this.link.read(this.side, [0xD7, 0x08]) : null;
+            const sw = full ? await this.link.read(this.side, [0xD7, 0x12]) : null;
             const ps = await this.link.read(this.side, [0xD7, 0x02]);
             const t = this.now();
-            if (st && sw && ps) heard = t;
+            if (ps && (!full || (st && sw))) heard = t;
             if (ps) {
                 p = u16(ps, m * 2);
                 if (t > lastT) { rate = (p - lastP) / (t - lastT); cycle = t - lastT; }
@@ -200,8 +258,9 @@ class SeatMover {
             }
         }
         await this._stopMotor(m);
-        this.log.info('seat ' + this.side + ' motor ' + m + (dir === PLUS ? ' +' : ' -') + ': ' + start + ' -> ' + p + ' (' + why + ')');
-        return { why, pos: p };
+        this.log.info('seat ' + this.side + ' motor ' + m + (dir === PLUS ? ' +' : ' -') + ': ' + start + ' -> ' + p + ' (' + why +
+            ', ' + (this.now() - t0) + ' ms, look every ' + Math.round(cycle) + ' ms)');
+        return { why, pos: p, rate: Math.abs(rate) };
     }
 }
 

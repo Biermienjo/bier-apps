@@ -14,18 +14,21 @@ const { createComfort } = require(APP + '/comfort');
 // ---- a virtual clock and a stand-in seat module (the facts in seat_mover.js / seat_heat.js) ----
 function world(opts) {
     const o = Object.assign({ fitted: [1, 1, 1, 1, 1, 0, 0, 0], plus: [0x8000 + 520, 0x8000 + 118, 0x8000 + 52, 0x8000 + 100, 0x8000 + 132],
-        minus: [0x8000 - 18, 0x8000 - 360, 0x8000 - 1450, 0x8000 - 110, 0x8000 - 112], rate: 40 }, opts || {});
+        minus: [0x8000 - 18, 0x8000 - 360, 0x8000 - 1450, 0x8000 - 110, 0x8000 - 112], rate: 40, latency: 20, runOn: 0 }, opts || {});
     const w = { t: 0, sent: [], silent: false, inverted: false, switches: 0, init: 1, heat: 0, heatAt: 0, refuseHeat: false,
         dscSilent: false, brakeBar: 0, pedalMm: 12 };
     w.pos = [0x8000 + 200, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000];
     w.run = null;                    // { m, dir }
+    w.coast = null;                  // { m, dir, until }: a motor running down after STOP
     const advance = (ms) => {
-        if (w.run) {
-            const d = (w.inverted ? -1 : 1) * (w.run.dir === PLUS ? 1 : -1) * o.rate * ms / 1000;
-            w.pos[w.run.m] += d;
+        const move = (r, t) => {
+            const d = (w.inverted ? -1 : 1) * (r.dir === PLUS ? 1 : -1) * o.rate * t / 1000;
+            w.pos[r.m] += d;
             // the module's own protection: never past the mechanical ends (+ 15 beyond the learned ones)
-            w.pos[w.run.m] = Math.max(o.minus[w.run.m] - 15, Math.min(o.plus[w.run.m] + 15, w.pos[w.run.m]));
-        }
+            w.pos[r.m] = Math.max(o.minus[r.m] - 15, Math.min(o.plus[r.m] + 15, w.pos[r.m]));
+        };
+        if (w.run) move(w.run, ms);
+        if (w.coast) { const t = Math.min(ms, w.coast.until - w.t); if (t > 0) move(w.coast, t); if (w.t + ms >= w.coast.until) w.coast = null; }
         if (w.heat && w.t - w.heatAt > 120000) w.heat = 0;          // a level set by diagnosis lapses after ~120 s
         w.t += ms;
     };
@@ -37,7 +40,7 @@ function world(opts) {
         p: {},
         physical(address, sid, data, timeoutMs, accept) {
             w.sent.push([address, sid].concat(data));
-            advance(20);
+            advance(o.latency);
             if (w.silent || (address === 0x29 && w.dscSilent)) { advance(timeoutMs); return Promise.resolve(null); }
             const did = data[0] * 256 + data[1];
             if (address === 0x29) {             // the DSC: brake pressure (0.1 bar) and pedal travel (0.01 mm)
@@ -59,7 +62,8 @@ function world(opts) {
                 reply = body ? [0x62, data[0], data[1]].concat(body) : [0x7F, 0x22, 0x31];
             } else if (sid === 0x2E && did === 0xD708) {
                 const [m, act] = data.slice(2);
-                if (act === 0) { if (w.run && w.run.m === m) w.run = null; } else w.run = { m, dir: act };   // one motor at a time
+                if (act === 0) { if (w.run && w.run.m === m) { if (o.runOn) w.coast = Object.assign({ until: w.t + o.runOn }, w.run); w.run = null; } }
+                else w.run = { m, dir: act };   // one motor at a time
                 reply = [0x6E, 0xD7, 0x08];
             } else if (sid === 0x2E && did === 0xD714) {
                 if (w.refuseHeat) reply = [0x7F, 0x2E, 0x22];
@@ -178,7 +182,25 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.ok(w.pos[2] <= 0x8000 + 52 - EDGE + 2, 'a target past the end stop is kept inside it');
         assert.strictEqual(w.run, null);
     }
-    console.log('ok   goTo: motors one after another, within 8 counts, kept inside the end stops');
+    {
+        // 0.5.5, Nathan's car: back and forth in small pieces, and still beside his position. A seat that moves fast,
+        // answers slowly and runs on after STOP: it gets there with at most one correction, never a chain of reversals
+        const w = world({ rate: 250, latency: 70, runOn: 120 });
+        const mv = mover(w); await mv.probe();
+        const starts = () => w.sent.filter((x) => x[1] === 0x2E && x[2] === 0xD7 && x[3] === 0x08 && x[5] !== 0).map((x) => x[5]);
+        const home = w.pos[0];
+        for (let round = 0; round < 4; round++) {
+            const n0 = starts().length;
+            assert.strictEqual(await mv.goTo({ 0: home - 100 }), 'done');
+            assert.strictEqual(await mv.goTo({ 0: home }), 'done');
+            const runs = starts().slice(n0);
+            assert.ok(runs.length <= 4, 'round ' + round + ': ' + runs.length + ' runs ' + runs.join(','));
+            const off = Math.abs(w.pos[0] - home);
+            assert.ok(round === 0 || off <= 25, 'round ' + round + ': ' + Math.round(off) + ' counts off home');
+        }
+        assert.ok(Math.abs(w.pos[0] - home) <= 25, 'ends at home: ' + Math.round(w.pos[0] - home));
+    }
+    console.log('ok   goTo: motors one after another, within 8 counts, kept inside the end stops; fast seat: no back and forth');
 
     // 6. heating: set, sent again every minute, the car's own button wins, off when not READY
     {
@@ -298,7 +320,7 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         ex2.brake(0); ex2.brake(1); await w.sleep(150); await ex2.tick();
         assert.strictEqual(ex2.state, 'idle');
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home after the restart');
-        assert.strictEqual(saved, null);
+        assert.ok(saved && saved.home === undefined && saved.lastHome === home, 'only the last home is kept: ' + JSON.stringify(saved));
     }
     console.log('ok   easy exit: door after a drive -> back, brake or start -> forward, waits, saved, by hand -> stays');
 
@@ -368,7 +390,7 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
         assert.strictEqual(c.snapshot().exit.state, 'idle', JSON.stringify(c.snapshot().exit));
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home: ' + (w.pos[0] - home));
-        assert.ok(!mem.exit, 'nothing saved any more');
+        assert.ok(mem.exit && mem.exit.home === undefined && mem.exit.lastHome === home, 'only the last home is kept');
         // getting in (the car was not driven in the last minute): the door does nothing
         w.brakeBar = 0; w.pedalMm = 12; c.observeBrake(0); c.observeDoor(true);
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }

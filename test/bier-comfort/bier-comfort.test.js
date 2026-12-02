@@ -1,5 +1,5 @@
 'use strict';
-// Bier Comfort (0.5.0, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
+// Bier Comfort (0.5.3, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
 // From the repo root: node test/bier-comfort/bier-comfort.test.js
 const assert = require('assert');
 const path = require('path');
@@ -197,46 +197,100 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
     }
     console.log('ok   heating: level set and kept, the car\'s button wins, off out of READY or when time is up');
 
-    // 7. easy exit: door open -> back; brake -> forward; moved by hand in between -> stays
+    // 7. easy exit (0.5.3): door open after a drive -> back; brake or start -> forward; waits instead of losing it
     {
         assert.strictEqual(driverDoorOpen({ statusDoorSwitchDRD: 'TUER_OFFEN' }), true);
         assert.strictEqual(driverDoorOpen({ statusDoorSwitchDRD: 0 }), false);
         assert.strictEqual(driverDoorOpen({}), null);
         const w = world();
         const mv = mover(w); await mv.probe();
-        let enabled = true;
-        const ex = new EasyExit(mv, { enabled: () => enabled, cm: () => 5, now: w.now, log: quiet });
+        let enabled = true, driven = false;
+        const ex = new EasyExit(mv, { enabled: () => enabled, cm: () => 5, now: w.now, log: quiet, afterDrive: () => driven });
         const home = w.pos[0];
         ex.brake(0);
         ex.door(true); await ex.tick();
-        assert.strictEqual(ex.state, 'idle', 'a door already open when the app started does nothing');
+        assert.strictEqual(ex.state, 'idle', 'opening the door to get in does nothing');
+        driven = true;
         ex.door(false); ex.door(true); await ex.tick();
         assert.strictEqual(ex.state, 'out');
         assert.ok(Math.abs(home - w.pos[0] - 5 * COUNTS_PER_CM) <= CLOSE + 2, 'about 5 cm back: ' + (home - w.pos[0]));
         ex.brake(1); await ex.tick();
-        assert.strictEqual(ex.state, 'out', 'one brake reading is not enough');
-        await w.sleep(300); ex.brake(1); await ex.tick();
+        assert.strictEqual(ex.state, 'out', 'a press is held 0.1 s first');
+        await w.sleep(150); await ex.tick();
         assert.strictEqual(ex.state, 'idle');
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home: ' + (w.pos[0] - home));
         // moved by hand
         ex.brake(0); ex.door(false); ex.door(true); await ex.tick();
         assert.strictEqual(ex.state, 'out');
         w.pos[0] -= 60;
-        await w.sleep(300); ex.brake(2); await w.sleep(300); ex.brake(2); await ex.tick();
+        ex.brake(2); await w.sleep(150); await ex.tick();
         assert.strictEqual(ex.state, 'idle');
         assert.ok(/by hand/.test(ex.status));
         // the brake as enum names
         ex.brake('NICHT_BETAETIGT'); ex.door(false); ex.door(true); await ex.tick();
         assert.strictEqual(ex.state, 'out');
-        ex.brake('SIGNAL_UNGUELTIG'); await w.sleep(300); ex.brake('SIGNAL_UNGUELTIG'); await ex.tick();
+        ex.brake('SIGNAL_UNGUELTIG'); await w.sleep(300); await ex.tick();
         assert.strictEqual(ex.state, 'out', 'an invalid value is not a press');
-        ex.brake('BETAETIGT'); await w.sleep(300); ex.brake('BETAETIGT'); await ex.tick();
+        ex.brake('BETAETIGT'); await w.sleep(150); await ex.tick();
         assert.strictEqual(ex.state, 'idle', 'a named press brings it back');
+        // the car started again (no brake seen): forward
+        ex.brake(0); ex.door(false); ex.door(true); await ex.tick();
+        assert.strictEqual(ex.state, 'out');
+        ex.condition(12, 10); ex.condition(5, 12); await w.sleep(300); await ex.tick();
+        assert.strictEqual(ex.state, 'out', 'switching off is not a start');
+        ex.condition(8, 5); await ex.tick();
+        assert.strictEqual(ex.state, 'idle', 'started: forward');
+        assert.ok(/start: .*|back in your position/.test(ex.status), ex.status);
+        // a foot still on the brake when the seat goes back: it must come off first
+        ex.brake(1); ex.door(false); ex.door(true); await ex.tick();
+        assert.strictEqual(ex.state, 'out');
+        ex.brake(1); await w.sleep(300); await ex.tick();
+        assert.strictEqual(ex.state, 'out', 'the foot that was already there is not a press');
+        ex.brake(0); await ex.tick(); ex.brake(1); await w.sleep(150); await ex.tick();
+        assert.strictEqual(ex.state, 'idle', 'off and on again: forward');
         // switched off: nothing
         enabled = false; ex.door(false); ex.door(true); await ex.tick();
         assert.strictEqual(ex.state, 'idle');
     }
-    console.log('ok   easy exit: door -> back, brake -> forward, by hand -> stays, off -> nothing');
+    {
+        // a door opening waits for the seat module check and the standstill (0.5.2 lost it)
+        const w = world();
+        let still = false;
+        const mv = mover(w, () => still);
+        const ex = new EasyExit(mv, { enabled: () => true, cm: () => 5, now: w.now, log: quiet, prepare: () => mv.probe() });
+        const home = w.pos[0];
+        ex.door(false); ex.door(true); await ex.tick();
+        assert.strictEqual(ex.state, 'idle');
+        assert.ok(mv.usable(0), 'the seat module was checked for it');
+        await w.sleep(2000); still = true; await ex.tick();
+        assert.strictEqual(ex.state, 'out', 'standing still 2 s later: it still goes back');
+        // too late: dropped with a reason
+        still = false; ex.brake(0); ex.brake(1); await w.sleep(150); await ex.tick(); await w.sleep(21000); await ex.tick();
+        assert.strictEqual(ex.state, 'out');
+        assert.ok(/could not come forward/.test(ex.status), ex.status);
+        still = true; ex.brake(0); ex.brake(1); await w.sleep(150); await ex.tick();
+        assert.strictEqual(ex.state, 'idle', 'braking again works');
+        assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2);
+    }
+    {
+        // saved: a restart of the head unit while parked does not leave the seat back
+        const w = world();
+        const mv = mover(w); await mv.probe();
+        let saved = null;
+        const store = { load: () => saved, save: (v) => { saved = v; } };
+        const ex = new EasyExit(mv, { enabled: () => true, cm: () => 5, now: w.now, log: quiet, store });
+        const home = w.pos[0];
+        ex.door(false); ex.door(true); await ex.tick();
+        assert.ok(saved && saved.home === home, 'saved where the seat was');
+        const mv2 = mover(w);
+        const ex2 = new EasyExit(mv2, { enabled: () => true, cm: () => 5, now: w.now, log: quiet, store, prepare: () => mv2.probe() });
+        assert.strictEqual(ex2.state, 'out');
+        ex2.brake(0); ex2.brake(1); await w.sleep(150); await ex2.tick();
+        assert.strictEqual(ex2.state, 'idle');
+        assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home after the restart');
+        assert.strictEqual(saved, null);
+    }
+    console.log('ok   easy exit: door after a drive -> back, brake or start -> forward, waits, saved, by hand -> stays');
 
     // 8. the cold start: OFF -> READY, colder than the threshold -> heated for the set minutes
     {
@@ -275,6 +329,38 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.strictEqual(await c.recallSlot('driver', 0), 'done');
         assert.strictEqual(await c.recallSlot('driver', 2), 'nothing saved there');
         assert.deepStrictEqual(c.slots('driver'), [true, false, false]);
+    }
+    {
+        // 0.5.3, Nathan's way: READY, stopped (speed sent long ago), door open (the Move page never opened), the car
+        // switches itself off; later the brake with the car still off -> the seat comes back
+        const w = world();
+        const vals = { auto: false, easyExit: true, easyExitCm: 5 };
+        const settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; } };
+        let mem = {};
+        const c = createComfort({ settings, log: quiet, replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => w.diag, marker: { load: () => false, save() {} },
+            memory: { load: () => mem, save: (m) => { mem = JSON.parse(JSON.stringify(m)); } }, now: w.now, sleep: w.sleep });
+        const home = w.pos[0];
+        c.observeCondition(10); c.observeSpeed(0); c.observeBrake(0); c.observeDoor(false);
+        for (let i = 0; i < 4; i++) { await w.sleep(300); await c.tick(); }
+        await w.sleep(10000);                                    // the speed is not sent again while it stays 0
+        c.observeDoor(true);
+        for (let i = 0; i < 4; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'out', JSON.stringify(c.snapshot().exit));
+        assert.ok(home - w.pos[0] >= 5 * COUNTS_PER_CM - CLOSE - 2);
+        assert.ok(mem.exit && mem.exit.home === home, 'saved');
+        c.observeCondition(12); c.observeCondition(5); c.observeDoor(false);
+        await w.sleep(60000); await c.tick();
+        c.observeBrake(1);
+        for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'idle', JSON.stringify(c.snapshot().exit));
+        assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home: ' + (w.pos[0] - home));
+        assert.ok(!mem.exit, 'nothing saved any more');
+        // getting in (the car was not driven in the last minute): the door does nothing
+        c.observeBrake(0); c.observeDoor(true);
+        for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
+        assert.strictEqual(c.snapshot().exit.state, 'idle');
+        assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2);
     }
     console.log('ok   comfort: cold-start heating as Bier Heat\'s rule, memories saved and recalled');
 })().catch((e) => { console.error(e); process.exit(1); });

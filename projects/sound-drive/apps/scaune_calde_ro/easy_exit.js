@@ -1,108 +1,210 @@
 'use strict';
 /**
- * easy_exit.js - Bier Comfort's easy exit (0.5.0), driver seat only, Nathan's choice (2 Dec 2026): the driver's door
- * opens -> the seat goes back a set distance; the brake pedal pressed -> it goes back to where it was.
+ * easy_exit.js - Bier Comfort's easy exit, driver seat only.
  *
- *  - Only while the car stands still, with the seat module checked and its forward / back motor usable.
- *  - Nothing is done when the seat is already that far back, or while another seat move runs.
- *  - The brake: the value statusBrakingDriver had when the seat went back is "not pressed"; another valid value (0-2,
- *    or an enum name; 3 and ..._UNGUELTIG are invalid) held for a quarter second is "pressed".
- *  - The seat moved by hand in between (more than 15 counts from where easy exit left it): it does not go back; that
- *    seat is left as the driver set it.
- *  - Any stop of a move (a seat switch, the car rolling, ...) ends easy exit for this time.
+ * Nathan's way (0.5.3): he never presses START-STOP to get out; he stops, opens the door and the car switches itself
+ * off. Getting back in, he touches the brake and only then presses the button. So:
+ *  - The driver's door opens after a drive (the car in READY now or less than a minute ago) -> the seat goes back a set
+ *    distance. Opening the door to get in does nothing.
+ *  - The brake pedal touched, or the car started (drive readiness set up again) -> it goes back to where it was.
+ *  - A door opening or a return that cannot run at once (the seat module not checked yet, another move, the car not yet
+ *    known to stand still) waits a few seconds for it instead of being lost (0.5.2 lost it: it only worked after
+ *    START-STOP had switched the car off first).
+ *  - Where the seat was is saved, so a restart of the head unit while the car is parked does not leave the seat back.
+ *  - Only while the car stands still, with the forward / back motor usable; nothing when the seat is already that far
+ *    back or another seat move runs. Moved by hand in between (more than 15 counts): it stays as the driver set it.
+ *  - The brake (statusBrakingDriver): 0 or a "not pressed" name is released; any other valid value that differs from the
+ *    released one, held for 0.1 s, is a press. A foot already on the brake when the seat went back must come off first.
  */
 
 const COUNTS_PER_CM = 20;           // forward / back motor, about (snorkmitzumi's G26: ~544 counts over the travel)
 const MOVED_BY_HAND = 15;
-const BRAKE_CONFIRM_MS = 250;
+const BRAKE_CONFIRM_MS = 100;
+const DOOR_KEEP_MS = 8000;          // a door opening waits this long for the seat to be ready
+const RETURN_KEEP_MS = 20000;       // a brake / start waits this long
+const SAVED_KEEP_MS = 7 * 86400000; // a saved "out" older than a week is forgotten
+const DRIVING = [8, 10, 12];
+
+/** A valid statusBrakingDriver value (0-2 or a name), or null (3, ..._UNGUELTIG, missing). */
+function validBrake(raw) {
+    if (typeof raw === 'number') return Number.isInteger(raw) && raw >= 0 && raw <= 2 ? raw : null;
+    if (typeof raw === 'string' && raw.trim() && !/INVALID|UNGUELTIG|UNKNOWN|SIGNAL_UN/i.test(raw)) return raw.trim().toUpperCase();
+    return null;
+}
+
+/** true pressed, false released, null not known from the value alone. */
+function brakingOf(v) {
+    if (v === 0) return false;
+    if (v === 1 || v === 2) return true;
+    if (typeof v !== 'string') return null;
+    if (/NICHT|KEINE|NOT|NO_|INACTIVE|PASSIVE|RELEASED|GELOEST|OFF/.test(v)) return false;
+    if (/BETAETIGT|BRAK|BREMS|ACTIVE|AKTIV|APPLIED|PRESSED|^ON$/.test(v)) return true;
+    return null;
+}
 
 class EasyExit {
-    /** mover: the driver seat's SeatMover; o.enabled(), o.cm() (distance), o.now(), o.log. */
+    /**
+     * mover: the driver seat's SeatMover; o.enabled(), o.cm() (distance), o.now(), o.log;
+     * o.afterDrive() true while a door opening means getting out; o.prepare() (async) checks the seat module when it is
+     * not usable yet; o.store { load() -> saved | null, save(saved | null) }.
+     */
     constructor(mover, o) {
         this.mover = mover;
         this.enabled = o.enabled;
         this.cm = o.cm;
         this.now = o.now || Date.now;
         this.log = o.log || { info() {}, warn() {} };
+        this.afterDrive = o.afterDrive || (() => true);
+        this.prepare = o.prepare || (async () => {});
+        this.store = o.store || null;
         this.state = 'idle';
         this.status = '';
         this.doorOpen = null;
-        this.doorEdge = false;
+        this.doorAt = null;             // when a door opening that waits to be acted on came
         this.home = null;
         this.outAt = null;
-        this.brakeRest = null;
         this.brakeNow = null;
-        this.pressedSince = 0;
+        this.brakeRest = null;          // the released value
+        this.needRelease = false;
+        this.pressedSince = null;
+        this.startedAt = null;          // the car started while the seat was back
+        this.wantAt = null;             // a return waiting to be done
+        this.wantBy = '';
         this.busy = false;
+        this._restore();
     }
 
-    /** The driver's door: true open, false closed, null unknown. An opening is remembered until tick() takes it. */
+    /** The driver's door: true open, false closed, null unknown. */
     door(open) {
-        if (open === true && this.doorOpen === false) this.doorEdge = true;
+        if (open === true && this.doorOpen !== true) {
+            if (this.afterDrive()) this.doorAt = this.now();
+            else if (this.state === 'idle') this.status = 'door opened, not after a drive: nothing';
+        }
         if (open === true || open === false) this.doorOpen = open;
     }
 
-    /** statusBrakingDriver as the car sends it: a small number (3 = invalid) or an enum name (..._UNGUELTIG = invalid). */
-    brake(raw) {
-        const v = typeof raw === 'number' ? (Number.isInteger(raw) && raw >= 0 && raw <= 2 ? raw : null)
-            : typeof raw === 'string' && raw.trim() && !/INVALID|UNGUELTIG|UNKNOWN|SIGNAL_UN/i.test(raw) ? raw.trim().toUpperCase() : null;
-        if (v === null) { this.brakeNow = null; this.pressedSince = 0; return; }
-        const pressed = this.brakeRest !== null && v !== this.brakeRest;
-        if (!pressed) this.pressedSince = 0;
-        else if (!this.pressedSince) this.pressedSince = this.now();
-        this.brakeNow = v;
+    /** The car's condition changed (VehicleCondition numbers): started again while the seat is back -> it comes back. */
+    condition(next, prev) {
+        if (this.state === 'out' && (next === 8 || next === 10) && DRIVING.indexOf(prev) < 0) this.startedAt = this.now();
     }
 
-    _pressed() { return this.pressedSince > 0 && this.now() - this.pressedSince >= BRAKE_CONFIRM_MS; }
+    /** statusBrakingDriver as the car sends it. */
+    brake(raw) {
+        const v = validBrake(raw);
+        this.brakeNow = v;
+        if (v === null) { this.pressedSince = null; return; }
+        if (this.brakeRest === null) {
+            if (brakingOf(v) === true && !this.needRelease) { if (this.pressedSince === null) this.pressedSince = this.now(); return; }
+            this.brakeRest = v; this.needRelease = false; this.pressedSince = null;
+            return;
+        }
+        if (v === this.brakeRest) { this.pressedSince = null; return; }
+        if (this.needRelease || brakingOf(v) === false) { this.brakeRest = v; this.needRelease = false; this.pressedSince = null; return; }
+        if (this.pressedSince === null) this.pressedSince = this.now();
+    }
 
-    /** Every few hundred ms. */
+    _pressed() { return this.pressedSince !== null && this.now() - this.pressedSince >= BRAKE_CONFIRM_MS; }
+
+    /** For the Exit page: what the brake reads. */
+    brakeText() {
+        if (this.brakeNow === null) return 'not seen';
+        return (this.pressedSince !== null ? 'pressed' : 'released') + ' (' + this.brakeNow + ')';
+    }
+
+    /** Every 200-250 ms. */
     async tick() {
         if (this.busy) return;
         this.busy = true;
         try { await this._tick(); } finally { this.busy = false; }
     }
 
+    /** Whether the seat can move now; if not, why (and the seat module is checked when that is what is missing). */
+    async _ready() {
+        if (!this.mover.usable(0)) {
+            await this.prepare();
+            if (!this.mover.usable(0)) return this.mover.info && this.mover.info.reason || 'seat not checked';
+        }
+        if (this.mover.busy()) return 'another seat move runs';
+        if (!this.mover.speedOk()) return 'not known to stand still';
+        return '';
+    }
+
     async _tick() {
-        const edge = this.doorEdge;
-        this.doorEdge = false;
-        if (!this.enabled()) { if (this.state !== 'idle') this._idle('switched off'); return; }
+        const t = this.now();
+        if (!this.enabled()) { this.doorAt = null; if (this.state !== 'idle') this._idle('switched off'); return; }
         if (this.state === 'idle') {
-            if (!edge || this.mover.busy() || !this.mover.usable(0) || !this.mover.speedOk()) return;
+            if (this.doorAt === null) return;
+            const why = await this._ready();
+            if (why) {
+                if (t - this.doorAt > DOOR_KEEP_MS) { this.doorAt = null; this.status = 'door opened, seat not moved: ' + why; }
+                return;
+            }
+            this.doorAt = null;
             const pos = await this.mover.positions();
-            if (!pos) return;
+            if (!pos) { this.status = 'door opened, no seat position'; return; }
             const x = this.mover.info.motors[0];
             const target = Math.max(x.minus + 3, pos[0] - Math.round(this.cm() * COUNTS_PER_CM));
             if (pos[0] - target < 10) { this.status = 'the seat is already back'; return; }
             this.home = pos[0];
-            this.brakeRest = this.brakeNow;
-            this.pressedSince = 0;
+            this.brakeRest = this.brakeNow !== null && brakingOf(this.brakeNow) !== true ? this.brakeNow : null;
+            this.needRelease = this.brakeNow !== null && brakingOf(this.brakeNow) === true;
+            this.pressedSince = null; this.startedAt = null; this.wantAt = null;
             this.state = 'going back';
             this.status = 'going back for getting out';
-            const why = await this.mover.goTo({ 0: target });
-            if (why !== 'done') { this._idle('stopped: ' + why); return; }
+            const why2 = await this.mover.goTo({ 0: target });
+            if (why2 !== 'done') { this._idle('stopped: ' + why2); return; }
             const after = await this.mover.positions();
             this.outAt = after ? after[0] : target;
             this.state = 'out';
-            this.status = 'back; the brake brings it forward again';
+            this.status = 'back; brake or start brings it forward';
+            this._save();
             return;
         }
         if (this.state === 'out') {
-            if (this.brakeRest === null && this.brakeNow !== null) this.brakeRest = this.brakeNow;   // learnt late
-            if (!this._pressed() || this.mover.busy() || !this.mover.speedOk()) return;
+            if (this.wantAt === null && (this._pressed() || this.startedAt !== null)) {
+                this.wantAt = t; this.wantBy = this._pressed() ? 'brake' : 'start';
+            }
+            this.startedAt = null;
+            if (this.wantAt === null) return;
+            const why = await this._ready();
+            if (why) {
+                if (t - this.wantAt > RETURN_KEEP_MS) { this.wantAt = null; this.pressedSince = null; this.status = 'could not come forward: ' + why + ' (brake again)'; }
+                return;
+            }
+            this.wantAt = null;
             const pos = await this.mover.positions();
-            if (!pos) return;
+            if (!pos) { this.status = 'no seat position (brake again)'; return; }
             if (Math.abs(pos[0] - this.outAt) > MOVED_BY_HAND) { this._idle('moved by hand: left as it is'); return; }
             this.state = 'coming forward';
-            this.status = 'brake: back to your position';
-            const why = await this.mover.goTo({ 0: this.home });
-            this._idle(why === 'done' ? 'back in your position' : 'stopped: ' + why);
+            this.status = this.wantBy + ': back to your position';
+            const why2 = await this.mover.goTo({ 0: this.home });
+            this._idle(why2 === 'done' ? 'back in your position' : 'stopped: ' + why2);
         }
     }
 
     _idle(status) {
+        const was = this.home !== null;
         this.state = 'idle';
         this.status = status;
-        this.home = null; this.outAt = null; this.brakeRest = null; this.pressedSince = 0;
+        this.home = null; this.outAt = null; this.brakeRest = null; this.needRelease = false;
+        this.pressedSince = null; this.startedAt = null; this.wantAt = null;
+        if (was) this._save();
+    }
+
+    _save() {
+        if (!this.store) return;
+        try { this.store.save(this.state === 'out' ? { home: this.home, outAt: this.outAt, at: this.now() } : null); } catch (e) { this.log.warn('easy exit: ' + e); }
+    }
+
+    _restore() {
+        if (!this.store) return;
+        let s = null;
+        try { s = this.store.load(); } catch (e) { s = null; }
+        if (!s || !Number.isFinite(s.home) || !Number.isFinite(s.outAt) || !Number.isFinite(s.at)) return;
+        if (Math.abs(this.now() - s.at) > SAVED_KEEP_MS) { try { this.store.save(null); } catch (e) { /* kept */ } return; }
+        this.home = s.home; this.outAt = s.outAt;
+        this.state = 'out';
+        this.status = 'back (from before); brake or start brings it forward';
     }
 }
 
@@ -115,4 +217,4 @@ function driverDoorOpen(v) {
     return null;
 }
 
-module.exports = { EasyExit, driverDoorOpen, COUNTS_PER_CM };
+module.exports = { EasyExit, driverDoorOpen, brakingOf, COUNTS_PER_CM, DOOR_KEEP_MS };

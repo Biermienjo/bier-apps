@@ -494,3 +494,15 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   right value every 150 ms; the needles aim 100 ms ahead (speed rate, at most 6 km/h / 400 rpm), so the glide does not
   trail. A refused `animate` switches the needles to plain `set({ rotate })` (at most every 50 ms). The stats file says
   `gpu.needleMode`. Check `/dev/shm/bier-cluster-stats.json` after a drive if it still lags.
+
+### Bier Comfort 0.5.3: easy exit the way Nathan gets out (not tried on the car)
+- Nathan never presses START-STOP to get out: he opens the door and the car switches itself off. 0.5.2 then did
+  nothing: the seat module was only checked when the Move page was drawn, the door opening was dropped on the first
+  tick that could not act, and standing still needed a speed under 2.5 s old (the speed is only sent on change).
+- Now: a door opening after a drive (READY now or under a minute ago; getting in does nothing) waits up to 8 s; the
+  driver's seat module is checked ahead in READY while easy exit is on; with the driver's door open a last speed of 0
+  counts as standing still. Back: the brake touched (0.1 s) or the car started again (condition 8/10 from off), waits up
+  to 20 s. A foot already on the brake when the seat went back must come off first. Where the seat was is saved in
+  `seat-memory.json` (`exit`), so a head-unit restart while parked still brings it back. The Exit page shows the brake.
+- Unverified: whether statusBrakingDriver is sent with the car off (Cockpit's upstream notes it stayed false while
+  braking on a G30). If the brake does not bring it back, the start does; ask Nathan what the Exit page's "Brake" says.

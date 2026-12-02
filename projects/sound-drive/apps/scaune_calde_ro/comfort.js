@@ -48,6 +48,8 @@ function createComfort(o) {
     const { settings, log } = o;
     const now = o.now || Date.now;
     let condition, speed, speedAt = 0, outdoor = null, tempAt = 0, stopped = false;
+    let readyLeftAt = 0, doorOpen = null, lastBrake;          // 0.5.3: easy exit
+    let linkTryAt = 0, prepareAt = 0;
     let armed = o.marker.load();
     let cold = null, coldResult = 'waiting for a cold start';
     const answers = {};
@@ -57,8 +59,12 @@ function createComfort(o) {
     let memory = {};
     try { memory = o.memory.load() || {}; } catch (e) { memory = {}; }
 
+    // 0.5.3: the speed is only sent when it changes, so with the driver's door open a last speed of 0 still counts
+    // (Nathan gets out with the car still in READY: it switches itself off only after the door opened)
     const standstill = () => (condition !== undefined && DRIVING.indexOf(condition) < 0) ||
-        (speed === 0 && now() - speedAt <= SPEED_FRESH_MS);
+        (speed === 0 && (now() - speedAt <= SPEED_FRESH_MS || doorOpen === true));
+    /** A door opening now means getting out: the car is in READY or was less than a minute ago. */
+    const afterDrive = () => condition === 10 || (readyLeftAt > 0 && now() - readyLeftAt < 60000);
     const ready = () => condition === 10;
 
     /** The link and the parts on it, once (the diagnostic proxy comes up asynchronously). */
@@ -73,7 +79,12 @@ function createComfort(o) {
                 });
                 heat = new SeatHeat(link, { now, log });
                 exit = new EasyExit(movers.driver, { enabled: () => settings.get('easyExit') === true,
-                    cm: () => Number(settings.get('easyExitCm')) || 5, now, log });
+                    cm: () => Number(settings.get('easyExitCm')) || 5, now, log, afterDrive, prepare: prepareDriver,
+                    store: {
+                        load: () => memory.exit || null,
+                        save: (v) => { if (v) memory.exit = v; else delete memory.exit; saveMemory(); },
+                    } });
+                if (lastBrake !== undefined) exit.brake(lastBrake);
                 return true;
             }).catch((e) => { linkError = String(e && e.message || e); linking = null; return false; });
         }
@@ -92,14 +103,25 @@ function createComfort(o) {
         return true;
     }
 
+    /** 0.5.3: checks the driver's seat module for easy exit when it is not usable yet (at most every 5 s). */
+    async function prepareDriver() {
+        if (!await ensure()) return;
+        const mv = movers.driver;
+        if (mv.busy() || mv.info.ok || (prepareAt && now() - prepareAt < 5000)) return;
+        prepareAt = probeAt.driver = now();
+        await mv.probe();
+    }
+
     // ---- the cold start (Bier Heat's rule) ----
     function storeArm(value) {
         try { o.marker.save(value); armed = value; return true; } catch (e) { armed = false; coldResult = 'could not save the start state'; return false; }
     }
     function observeCondition(next) {
         if (stopped || next === condition) return;
-        const wasReady = condition === 10;
+        const wasReady = condition === 10, prev = condition;
+        if (wasReady) readyLeftAt = now();
         condition = next;
+        if (exit) exit.condition(next, prev);
         if (next !== 10) {
             if (wasReady) cold = null;
             if (next === 1 || next === 2 || next === 3 || next === 5) storeArm(true);
@@ -145,8 +167,11 @@ function createComfort(o) {
         needsTemperature() { return !!cold && (outdoor === null || now() - tempAt > 30000); },
         /** A setting changed: the cold-start rule is weighed again while the car is in READY (0.5.1). */
         settingsChanged(key) { if (RULE_KEYS.indexOf(key) >= 0 && ready() && !stopped) planCold(); },
-        observeDoor(open) { if (exit) exit.door(open); else if (open !== null) ensure().then(() => exit && exit.door(open)); },
-        observeBrake(raw) { if (exit) exit.brake(raw); },
+        observeDoor(open) {
+            if (open === true || open === false) doorOpen = open;
+            if (exit) exit.door(open); else if (open !== null) ensure().then(() => exit && exit.door(open));
+        },
+        observeBrake(raw) { lastBrake = raw; if (exit) exit.brake(raw); },
         /** Whether the speed should be asked for now (it is only sent when it changes). */
         needsSpeed() { return DRIVING.indexOf(condition) >= 0 && now() - speedAt >= 1000; },
         standstill, probe, ensure,
@@ -201,6 +226,12 @@ function createComfort(o) {
             if (t - lastTick < 200) return;
             lastTick = t;
             await coldTick();
+            // 0.5.3: with easy exit on, the link is up and the driver's seat checked ahead (in READY), so a door
+            // opening acts at once; a seat saved as "out" before a restart comes back on the brake
+            if (settings.get('easyExit') === true) {
+                if (!link && t - linkTryAt >= 30000) { linkTryAt = t; ensure(); }
+                if (link && condition === 10 && !movers.driver.info.ok && t - (prepareAt || -1e9) >= 30000) await prepareDriver();
+            }
             if (exit) await exit.tick();
             if (heat && t - heatAt >= 1000) { heatAt = t; await heat.tick(ready()); }
         },
@@ -224,7 +255,7 @@ function createComfort(o) {
             return {
                 outdoor, ready: ready(), standstill: standstill(), condition, coldResult, linkError,
                 driver: seat('driver'), passenger: seat('passenger'),
-                exit: exit ? { state: exit.state, status: exit.status, door: exit.doorOpen } : { state: 'idle', status: '', door: null },
+                exit: exit ? { state: exit.state, status: exit.status, door: exit.doorOpen, brake: exit.brakeText() } : { state: 'idle', status: '', door: doorOpen, brake: 'not seen' },
                 answers: Object.assign({}, answers),
             };
         },

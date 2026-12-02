@@ -230,12 +230,12 @@ function start(ctx) {
         UI.card(cv, x0, top, right - x0, bottom - top);
         const on = settings.get('easyExit') === true;
         UI.toggle(cv, 'exit_on', x0 + 28, top + 22, 'Easy exit (driver)', on, act.exit);
-        UI.text(cv, 'Door open: the seat goes back.  Brake pedal: it comes back to where it was.', x0 + 28, top + 116, 22, UI.C.text, { bold: true });
-        UI.text(cv, 'Only standing still. Look behind the seat before you open the door. Moved by hand in between: it stays.', x0 + 28, top + 148, 18, UI.C.dim);
+        UI.text(cv, 'Door open after driving: the seat goes back.  Brake (or start): it comes back.', x0 + 28, top + 116, 22, UI.C.text, { bold: true });
+        UI.text(cv, 'No need to press START-STOP. Only standing still. Look behind the seat first. Moved by hand: it stays.', x0 + 28, top + 148, 18, UI.C.dim);
         UI.text(cv, 'How far back (about)', x0 + 28, top + 196, 18, UI.C.dim);
         UI.stepper(cv, 'exit_cm', x0 + 28, top + 208, 420, (Number(settings.get('easyExitCm')) || 5) + ' cm', () => act.exitCm(-1), () => act.exitCm(1));
         const door = st.exit.door === true ? 'open' : st.exit.door === false ? 'closed' : 'not known yet';
-        UI.text(cv, UI.fit(cv, 'Driver door: ' + door + '     ' + (st.exit.status || ''), 19, right - x0 - 56, UI.M), x0 + 28, bottom - 22, 19);
+        UI.text(cv, UI.fit(cv, 'Driver door: ' + door + '   Brake: ' + (st.exit.brake || 'not seen') + '     ' + (st.exit.status || ''), 19, right - x0 - 56, UI.M), x0 + 28, bottom - 22, 19);
     }
 
     function drawCheck(cv, x0, top, right, bottom, st) {

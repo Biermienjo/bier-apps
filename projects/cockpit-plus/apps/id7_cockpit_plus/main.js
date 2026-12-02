@@ -289,6 +289,8 @@ function createBackgroundRuntime(bg) {
             if (settings.get('enabled') !== false && typeof renderer.renderSpeedFast === 'function') {
                 renderer.renderSpeedFast(spd, hub.resolvedUnits(), settings.values, lastSpeedFastAt);
             }
+            // Bier Cluster: the number and the needle follow each speed change at once (0.16.1)
+            if (typeof renderer.bcSpeedNow === 'function') renderer.bcSpeedNow();
         } catch (e) { log.warn('speed fast: ' + (e.message || e)); }
     };
     hub.onSpeedChange = (val, nowMs) => {

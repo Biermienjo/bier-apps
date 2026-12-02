@@ -995,6 +995,30 @@ class GearGuess {
 
 const ZF8_RATIOS = [4.714, 3.143, 2.106, 1.667, 1.285, 1.000, 0.839, 0.667];
 
+/**
+ * The cruise control's set speed as the factory cluster shows it (0.16.1, for Bier Cluster). Field names as idv7lol
+ * (ALMSTRA, GPL-3.0) found them: DisplayDataServer2.functionalLibraryData.ldmSetSpeed { ldmSetSpeedColour 1 ACTIVE_GREEN
+ * regulating, 2 INACTIVE_GREY standby, 0 OFF; ldmSetSpeedValue }, and on older cars DisplayDataServer.functionalLibraryData
+ * { ldmSymColor 1 LDM_ACTIVE, 2 LDM_UEBERTRETEN, 3 LDM_STANDBY, 0 LDM_OFF; cruiseCtrlSpeedHUD }. { active, speed } or null.
+ */
+function cruiseOf(v) {
+    const s = v && typeof v === 'object' ? v.ldmSetSpeed : null;
+    if (!s || typeof s !== 'object') return null;
+    const raw = s.ldmSetSpeedColour;
+    const c = typeof raw === 'number' ? raw : { OFF: 0, ACTIVE_GREEN: 1, INACTIVE_GREY: 2 }[String(raw)];
+    if (c !== 0 && c !== 1 && c !== 2) return null;
+    const speed = c !== 0 && typeof s.ldmSetSpeedValue === 'number' && s.ldmSetSpeedValue > 0 && s.ldmSetSpeedValue < 400 ? s.ldmSetSpeedValue : null;
+    return { active: c === 1, speed };
+}
+function cruiseHudOf(v) {
+    if (!v || typeof v !== 'object' || !('ldmSymColor' in v)) return null;
+    const raw = v.ldmSymColor;
+    const c = typeof raw === 'number' ? raw : { LDM_OFF: 0, LDM_ACTIVE: 1, LDM_UEBERTRETEN: 2, LDM_STANDBY: 3 }[String(raw)];
+    if (![0, 1, 2, 3].includes(c)) return null;
+    const x = v.cruiseCtrlSpeedHUD;
+    return { active: c === 1 || c === 2, speed: c !== 0 && typeof x === 'number' && x > 0 && x < 400 ? x : null };
+}
+
 function flagActive(v, restVal) {
     if (v === undefined || v === null) return null;
     if (restVal !== undefined && restVal !== null && v === restVal) return false;
@@ -2071,6 +2095,23 @@ class SignalHub {
             statusTargetTyrePressure: (v) => this._updateTpms('target', v),
         }, { pollMs: 10000 });
 
+        // 0.16.1: the cruise control's set speed (Bier Cluster); DisplayDataServer2 wins once it gives one
+        watch('de.bmw.infotainment.displaydata.DisplayDataServer2', {
+            functionalLibraryData: (v) => {
+                const c = cruiseOf(v);
+                if (!c) return;
+                if (c.active || c.speed !== null) this.live.cruise2 = true;
+                this.live.cruise = c; this.live.cruiseT = Date.now();
+            },
+        });
+        watch('de.bmw.infotainment.displaydataserver.DisplayDataServer', {
+            functionalLibraryData: (v) => {
+                const c = cruiseHudOf(v);
+                if (!c || this.live.cruise2) return;
+                this.live.cruise = c; this.live.cruiseT = Date.now();
+            },
+        });
+
         watch('de.bmw.chassis.VehicleStabilizationManagement', {
             StabilizationManagement: (v) => {
                 if (!v || typeof v !== 'object') return;
@@ -3104,6 +3145,7 @@ class SignalHub {
         return {
             speedKmh: l.speedKmh !== undefined ? l.speedKmh : null,
             rpm: l.rpm !== undefined ? l.rpm : 0,
+            cruise: l.cruise && l.cruise.speed !== null ? { active: l.cruise.active, speed: l.cruise.speed } : null,
             mdriveActive: Boolean(l.mdriveActive),
             gear: gear !== undefined ? gear : null,
             stage: l.stage || null,
@@ -3213,6 +3255,7 @@ class SignalHub {
 }
 
 module.exports = {
+    cruiseOf, cruiseHudOf,
     SignalHub, GearGuess, FastKw, DemoGenerator, LeadVehicleTracker,
     decodeStatusBattery2, decodeCabinTemp,
     createHvacState, feedHvacClimate2, feedHvacClimateMaster, resolveHvacMode,

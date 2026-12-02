@@ -288,6 +288,24 @@ function background({ app, settings, signals, log }) {
     let speed = null, speedAt = 0, speedDrawn = 0;
     const layers = new Map();
     const preview = displayPreview(signals, log, () => ready && !stopped, draw);
+    /*
+     * 0.7.9: Bier Cockpit's Bier Cluster draws the cluster: Bier Route then leaves the panel to it (it keeps the HUD). Told
+     * by the reader's 'bier' flag, and by the marker file Bier Cockpit refreshes every 2 s while Bier Cluster owns the map
+     * (the flag alone lapsed when Bier Cockpit's requests were slow, and Route's grey arrival pill showed up over the music).
+     */
+    let bierMarkAt = 0, bierMark = false;
+    const bierCluster = () => {
+        if (data.bier === true) return true;
+        const t = Date.now();
+        if (t - bierMarkAt >= 1000) {
+            bierMarkAt = t;
+            try {
+                const m = JSON.parse(require('fs').readFileSync('/dev/shm/bier-cockpit-map-host', 'utf8'));
+                bierMark = !!m && m.mode === 'bier_cluster' && t - Number(m.at) < 6000;
+            } catch (e) { bierMark = false; }
+        }
+        return bierMark;
+    };
     const want = () => ready && PARTS.some(part => settings.get(part.enabled));
     const wantNavigation = () => ready && PARTS.some(part => !part.limit && !part.alert && settings.get(part.enabled));
     const wantLimit = () => ready && PARTS.some(part => part.limit && settings.get(part.enabled));
@@ -312,7 +330,7 @@ function background({ app, settings, signals, log }) {
         const sample = preview.current();
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
-            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && !(data.bier === true && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
+            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && !(bierCluster() && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
             if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
             if (value) values.set(part, value);
         }

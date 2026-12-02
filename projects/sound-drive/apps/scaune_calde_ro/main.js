@@ -42,19 +42,28 @@ function background(ctx) {
         const raw = value && value.statusConditionVehicle;
         comfort.observeCondition(conditionOf(typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw));
     });
-    watch('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature',
-        (value) => comfort.observeTemperature(value && value.temperatureExterior));
+    const readTemp = (value) => comfort.observeTemperature(value && value.temperatureExterior);
+    let tempWatch = null, readingTemp = false;
+    watch('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature', readTemp).then((w) => { tempWatch = w; });
     const readSpeed = (value) => comfort.observeSpeed(value && value.speedVehicleCentreOfGravity);
     watch('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', readSpeed).then((w) => { speedWatch = w; });
     // 0.5.0: easy exit: the driver's door and the brake
     watch('de.bmw.body.DoorsWindowsRoofMirrors', 'CentralLockingSystemAndPanelStatus', (v) => comfort.observeDoor(driverDoorOpen(v)));
     watch('de.bmw.chassis.VehicleStabilizationManagement', 'StabilizationManagement', (v) => comfort.observeBrake(v && v.statusBrakingDriver));
-    settings.onChange((key) => { if (key === 'easyExit' && settings.get('easyExit') === true) comfort.ensure(); });
+    settings.onChange((key) => {
+        if (key === 'easyExit' && settings.get('easyExit') === true) comfort.ensure();
+        comfort.settingsChanged(key);
+    });
 
     const timer = setInterval(() => {
         if (comfort.needsSpeed() && speedWatch && speedWatch.proxy && !readingSpeed) {
             readingSpeed = true;
             speedWatch.proxy.getValue('statusCarSpeed2', 2000).then(readSpeed).catch(() => {}).then(() => { readingSpeed = false; });
+        }
+        // 0.5.1: the outside temperature is only sent when it changes: asked for while the cold-start rule waits
+        if (comfort.needsTemperature() && tempWatch && tempWatch.proxy && !readingTemp) {
+            readingTemp = true;
+            tempWatch.proxy.getValue('ExteriorTemperature', 2000).then(readTemp).catch(() => {}).then(() => { readingTemp = false; });
         }
         comfort.tick().catch((e) => log.warn('comfort: ' + (e && e.message || e)));
     }, 250);

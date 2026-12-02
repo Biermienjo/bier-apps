@@ -253,9 +253,21 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         await w.sleep(1100); await c.tick();
         assert.strictEqual(w.heat, 2, 'the driver\'s seat heats at level 2');
         assert.ok(/heating driver for 15 min/.test(c.snapshot().coldResult), c.snapshot().coldResult);
-        c.observeCondition(2); c.observeCondition(10);         // a second start the same way, but warm now
+        c.observeCondition(2); await w.sleep(1100); await c.tick();      // switched off: the heating goes off with it
+        assert.strictEqual(w.heat, 0);
+        c.observeCondition(10);                                 // a second start the same way, but warm now
         c.observeTemperature(2 * (12 + 40)); await w.sleep(300); await c.tick();
         assert.ok(/not colder/.test(c.snapshot().coldResult));
+        // 0.5.1, Nathan's case: in READY, 9 C outside, the threshold put from 8 to 10: it heats now, not only at the next start
+        w.heat = 0;
+        c.observeTemperature(2 * (9 + 40)); await w.sleep(300); await c.tick();
+        assert.ok(/not colder/.test(c.snapshot().coldResult), 'at 8: no');
+        vals.threshold = 10; c.settingsChanged('threshold');
+        await w.sleep(300); await c.tick(); await w.sleep(1100); await c.tick();
+        assert.strictEqual(w.heat, 2, 'set to 10 at 9 C: the driver\'s seat heats');
+        // the temperature is asked for while the rule waits, and an hour-old reading still counts
+        vals.threshold = 12; c.settingsChanged('threshold');
+        assert.ok(/no seat to heat/.test(c.snapshot().coldResult), 'already heating: not again');
         // memories through comfort
         c.observeSpeed(0);
         assert.strictEqual(await c.saveSlot('driver', 0), true);

@@ -11,6 +11,9 @@ const SOCKET = '/run/waze-eta-reader/control.sock';
 const LIMIT_TTL = 5500, ALERT_TTL = 3000, ETA_TTL = 120000, TURN_TTL = 6500, EVERY_MS = 400;
 // a reader that says when it last saw the arrival card (0.5.7): an arrival not seen for this long is a route that ended
 const ETA_UNSEEN = 20000;
+// 0.16.1: a limit the reader read is kept this long while no new one comes (Waze shows the sign all the time, but the
+// reader does not read it on every picture); a different limit replaces it at once
+const LIMIT_HOLD = 20000;
 
 function request(command, socketPath) {
     return new Promise((resolve, reject) => {
@@ -60,13 +63,24 @@ class ReaderLink {
 
     fresh(value, ttl, now) { return value && typeof value.at === 'number' && now >= value.at && now - value.at < ttl ? value : null; }
 
-    /** The limit in km/h now, or null. */
-    limit(now) { const v = this.fresh(this.data.limit, LIMIT_TTL, now); return v && typeof v.kmh === 'number' ? v.kmh : null; }
+    /** The limit in km/h now, or null: the reader's newest, or the last one it read within LIMIT_HOLD. */
+    limit(now) {
+        const v = this.fresh(this.data.limit, LIMIT_TTL, now);
+        if (v && typeof v.kmh === 'number') {
+            if (!this.held || this.held.kmh !== v.kmh || v.at > this.held.at) this.held = { kmh: v.kmh, at: v.at };
+            return v.kmh;
+        }
+        return this.held && now - this.held.at >= 0 && now - this.held.at < LIMIT_HOLD ? this.held.kmh : null;
+    }
 
-    /** The arrival as { text, remain } or null. */
-    eta(now) {
+    /**
+     * The arrival as { text, remain } or null. routeKnown: the car itself knows a route (Waze's guidance through CarPlay);
+     * then the reader's last arrival stays (up to ETA_TTL) when the card was not seen for a while, so the bar does not
+     * flip to Cockpit's own, differently rounded numbers. Without a route it goes after ETA_UNSEEN (0.16.1).
+     */
+    eta(now, routeKnown) {
         const v = this.fresh(this.data.eta, ETA_TTL, now);
-        if (v && typeof v.seen === 'number' && now - v.seen > ETA_UNSEEN) return null;
+        if (v && !routeKnown && typeof v.seen === 'number' && now - v.seen > ETA_UNSEEN) return null;
         return v ? { text: v.arrival || '', remain: [v.duration, v.distance].filter(Boolean).join(' \u00B7 ') } : null;
     }
 

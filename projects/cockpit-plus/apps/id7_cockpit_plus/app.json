@@ -2,7 +2,7 @@
   "id": "id7_cockpit_plus",
   "title": "Bier Cockpit",
   "description": "Bier Cockpit for BMW iDrive 7 (KOMBI4 + HUD): calibrated KOMBI4 bezel SDF FullView with 340/7 halo & custom fade width, symmetric Center Small Map (0x203), Pure Stock 0x100+0x200 mode, smooth BC card cycling, raised 5AU turn card & ETA pill, and bold HUD navigation",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "autostart": true,
   "license": "GPL-3.0-only",
   "vendor": "idrive7-cockpit-plus",
@@ -31,7 +31,7 @@
     "cluster-render": "2.9.8",
     "waze-on-cluster": "2.9.4",
     "cockpit-fullview": "1.0.0",
-    "waze-eta-reader": "0.5.7"
+    "waze-eta-reader": "0.5.8"
   },
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -62,6 +62,14 @@
       "statusCarSpeed2": "rs",
       "highVoltageStorageInfoToExternal": "s",
       "statusVehicleMass": "rs"
+    },
+    "de.bmw.infotainment.displaydata.DisplayDataServer2": {
+      "_optional": "Bier Cluster: the cruise control's set speed",
+      "functionalLibraryData": "rs"
+    },
+    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
+      "_optional": "Bier Cluster: the cruise control's set speed on cars that fill the older display data",
+      "functionalLibraryData": "rs"
     },
     "de.bmw.chassis.VehicleStabilizationManagement": {
       "_optional": "driver braking switch and ABS intervention for friction-brake blend",

@@ -423,3 +423,24 @@ path (E432 / E430, from metil31's Seat Comfort for BDC_G05) is refused by such a
   the module addresses, the u16 byte order (big-endian assumed; a wrong one shows as "not plausible" and nothing moves),
   plus = forward/up/upright, and the heating write. Tests: `node test/bier-comfort/bier-comfort.test.js`,
   `node test/bier-comfort/screen.test.js`.
+
+### Car test 2 Dec 2026 (Platinum) and the fixes in Cockpit 0.16.1, Route 0.7.9, Reader 0.5.8, Comfort 0.5.1
+Nathan's ten points, what was done, what still needs the car:
+1. Needles and speed seconds behind. Not proven where; likely pixel traffic and memory: every pixel sent shares the
+   5500 KB/s budget with the map, and GPU messages wait behind pixels on the socket. Now: background stored at a third
+   (640 x 220), faces at two thirds (360), the right dial's two scales are two layers (switching revs/power sends nothing),
+   the right value is GPU text, the number and needles follow hub.onSpeedChange at once (`bcSpeedNow`). 9.6 -> 6.8 MB.
+   `/dev/shm/bier-cluster-stats.json` (every 5 s) says whether the GPU parts run, how late the 40 ms step comes, speed
+   changes per second, pixel KB/s, socket blocked %, reader pace and ages, Bier Cluster layers not shown.
+2./8. Route's grey arrival pill over the music card (the 'bier' flag lapsed): Route also hides its panel parts while the
+   marker file `/dev/shm/bier-cockpit-map-host` is fresh. The arrival keeps the reader's (Waze's) numbers while the car
+   knows a route (`link.eta(now, routeKnown)`), instead of flipping to Cockpit's own rounded ones.
+3. Speed limit read ~1 in 50: the reader required Waze's dock icon; an arrival or alert card now counts as Waze too, two
+   readings may be 8 s apart (was 5), and Bier Cluster holds a limit 20 s without a new reading (`LIMIT_HOLD`).
+4. Cruise set speed: DisplayDataServer2.functionalLibraryData.ldmSetSpeed (older cars DisplayDataServer ldmSymColor /
+   cruiseCtrlSpeedHUD; names from idv7lol), a CRUISE chip left of the limit sign (green regulating, grey standby).
+6. Roundabout: the way round drawn to the exit (1 right, 2 straight, 3 left, 4 back) and "3e afslag" in the bar.
+5. Lanes, 7. music card vanishing, 9. wrong cluster at start, 10. Bier View's turn-signal camera: need car data (frames
+   for lanes; the stats file; what exactly shows at start; Bier View's version and what the transition looks like).
+Comfort 0.5.1: the cold-start rule is weighed again when its settings change in READY (Nathan set 10 at 9 C mid-drive),
+the outside temperature is asked for (it is only sent on change) and counts up to an hour old, the rule waits 3 min.

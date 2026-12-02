@@ -16,8 +16,11 @@ const { EasyExit } = require('./easy_exit');
 
 const DRIVING = [8, 10, 12];           // drive readiness being set up, READY, being ended: the car may move
 const SPEED_FRESH_MS = 2500;
-const TEMP_FRESH_MS = 120000;
-const START_MS = 75000;                // after READY, the cold-start rule waits this long for an outside temperature
+// 0.5.1: the outside temperature is only sent when it changes, so a reading up to an hour old still counts, and it is
+// asked for (main.js) while the cold-start rule waits; the rule waits 3 minutes (was 75 s, often too short)
+const TEMP_FRESH_MS = 3600000;
+const START_MS = 180000;
+const RULE_KEYS = ['auto', 'threshold', 'passengerThreshold', 'level', 'passengerLevel', 'driver', 'passenger'];
 const MEMORIES = 3;
 
 function exteriorTemperature(raw) {
@@ -103,11 +106,16 @@ function createComfort(o) {
             return;
         }
         if (!armed || !storeArm(false)) return;       // one OFF -> READY, one try (a restart of the app cannot heat twice)
-        if (settings.get('auto') !== true) { coldResult = 'heating at a cold start is off'; return; }
-        const sides = SIDES.filter((side) => settings.get(side) === true);
+        planCold();
+    }
+    /** The cold-start rule for this drive: at READY after the car was off, or (0.5.1) when its settings change in READY. */
+    function planCold() {
+        if (settings.get('auto') !== true) { coldResult = 'heating at a cold start is off'; cold = null; return; }
+        const sides = SIDES.filter((side) => settings.get(side) === true && !(heat && heat.level(side) > 0));
         const plans = {};
         sides.forEach((side) => { plans[side] = seatPlan(settings, side); });
-        if (!sides.length || !sides.every((side) => validPlan(plans[side]))) { coldResult = 'check the heating settings'; return; }
+        if (!sides.length) { coldResult = 'no seat to heat (switched off, or already heating)'; cold = null; return; }
+        if (!sides.every((side) => validPlan(plans[side]))) { coldResult = 'check the heating settings'; cold = null; return; }
         cold = { deadline: now() + START_MS, sides, plans };
         coldResult = 'waiting for the outside temperature';
     }
@@ -119,7 +127,7 @@ function createComfort(o) {
         cold = null;
         const minutes = Number(settings.get('autoMinutes')) || 15;
         const heated = c.sides.filter((side) => outdoor < c.plans[side].threshold);
-        if (!heated.length) { coldResult = outdoor + ' °C: not colder than the threshold'; return; }
+        if (!heated.length) { coldResult = outdoor + ' °C: not colder than ' + c.sides.map((side) => c.plans[side].threshold + ' °C').join(' / '); return; }
         if (!await ensure()) { coldResult = 'no diagnostic link: ' + linkError; return; }
         heated.forEach((side) => heat.set(side, c.plans[side].level, minutes, 'auto'));
         coldResult = outdoor + ' °C: heating ' + heated.join(' and ') + ' for ' + minutes + ' min';
@@ -132,7 +140,11 @@ function createComfort(o) {
     return {
         observeCondition,
         observeSpeed(raw) { speed = Number.isInteger(raw) && raw >= 0 && raw < 65535 ? raw : undefined; speedAt = now(); },
-        observeTemperature(raw) { outdoor = exteriorTemperature(raw); tempAt = now(); },
+        observeTemperature(raw) { const v = exteriorTemperature(raw); if (v !== null) { outdoor = v; tempAt = now(); } },
+        /** Whether the outside temperature should be asked for now (the cold-start rule waits for it). */
+        needsTemperature() { return !!cold && (outdoor === null || now() - tempAt > 30000); },
+        /** A setting changed: the cold-start rule is weighed again while the car is in READY (0.5.1). */
+        settingsChanged(key) { if (RULE_KEYS.indexOf(key) >= 0 && ready() && !stopped) planCold(); },
         observeDoor(open) { if (exit) exit.door(open); else if (open !== null) ensure().then(() => exit && exit.door(open)); },
         observeBrake(raw) { if (exit) exit.brake(raw); },
         /** Whether the speed should be asked for now (it is only sent when it changes). */

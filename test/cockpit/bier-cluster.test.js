@@ -51,6 +51,13 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     console.log('ok   layers above the strip, ' + (bytes / 1048576).toFixed(1) + ' MB of pixel memory');
 }
 
+// a face is stored at FACE_STORE and shown at FACE: is it lit 200 panel px out along the needle at frac?
+function faceLit(cv, frac, channel) {
+    const k = cv.w / bc.FACE, a = bc.needleAngle(frac) * Math.PI / 180;
+    const px = Math.round(cv.w / 2 + Math.sin(a) * 200 * k), py = Math.round(cv.w / 2 - Math.cos(a) * 200 * k);
+    return cv.d[(py * cv.w + px) * 4 + (channel === undefined ? 3 : channel)];
+}
+
 // 2b. the needles: where they point, the GPU layer and the pixel needle agree, the glide animation
 {
     const fr = bc.needleFracs({ speed: 120, engineOn: false, hvKw: 50, maxKw: 100 });
@@ -68,10 +75,9 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     bc.paintNeedle(nv);
     assert.ok(nv.d[((N.h - 200) * N.w + N.w / 2) * 4 + 3] > 200, 'the needle layer is lit 200 px above its pivot');
     assert.strictEqual(nv.d[((N.h - 100) * N.w + N.w / 2) * 4 + 3], 0, 'and not near the centre (the speed is there)');
-    const face = new Canvas(bc.FACE, bc.FACE), frac = 0.3, a = bc.needleAngle(frac) * Math.PI / 180;
+    const face = new Canvas(bc.FACE_STORE, bc.FACE_STORE), frac = 0.3;
     bc.paintNeedleOn(face, frac);
-    const px = Math.round(bc.FACE / 2 + Math.sin(a) * 200), py = Math.round(bc.FACE / 2 - Math.cos(a) * 200);
-    assert.ok(face.d[(py * bc.FACE + px) * 4 + 3] > 200, 'the pixel needle points the same way');
+    assert.ok(faceLit(face, frac) > 200, 'the pixel needle points the same way');
     // the glide: from where it is, at most every 0.7 of a glide, never ahead of the needle
     const g = new bc.GlideAnimator(140);
     assert.strictEqual(g.target([250], 0), '0:250 140:250');
@@ -124,20 +130,19 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     const paint = (t) => { r._paintBierCluster({}, Object.assign({ speedKmh: 87, stage: 'D', gear: 4 }, t), 'metric', media, null, { text: '22:54', remainSec: 840, remainMeters: 9200 }, Date.now()); };
     paint({ rpm: 0, hvKw: 18, soc: 46, frangeKm: 410 });
     assert.strictEqual(r.bcState.engineOn, false, 'electric: Power %');
-    ['bc_bg', 'bc_faceL', 'bc_faceR', 'bc_infoL', 'bc_infoR', 'bc_num', 'bc_top', 'bc_music', 'bc_alert'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
+    ['bc_bg', 'bc_faceL', 'bc_faceP', 'bc_infoL', 'bc_infoR', 'bc_num', 'bc_top', 'bc_music', 'bc_alert'].forEach((n) => assert.ok(r.layers[n], n + ' exists'));
     assert.ok(images.every((i) => !i.klass || i.klass === 'overlay'), 'every layer in the overlay class');
-    assert.strictEqual(r.layers.bc_bg.cv.w, 960, 'the background is half size');
-    assert.strictEqual(images.find((i) => i.iw === 960).w, 1920, 'shown at full size');
+    assert.strictEqual(r.layers.bc_bg.cv.w, 640, 'the background is stored at a third');
+    assert.strictEqual(images.find((i) => i.iw === 640).w, 1920, 'shown at full size');
     assert.strictEqual(r.layers.bc_alert.visible, false, 'no alert, no chip');
     assert.strictEqual(r.layers.bc_top.visible, true, 'the arrival bar shows');
     // no GPU needles here (no animate): the needle is drawn on the left face at 87 km/h
-    const fl = r.layers.bc_faceL, a = bc.needleAngle(87 / 240) * Math.PI / 180;
-    const px = Math.round(bc.FACE / 2 + Math.sin(a) * 200), py = Math.round(bc.FACE / 2 - Math.cos(a) * 200);
-    assert.ok(fl.cv.d[(py * bc.FACE + px) * 4] > 200, 'the pixel needle on the left face');
-    const powerKey = r.layers.bc_faceR._bcKey;
+    const fl = r.layers.bc_faceL;
+    assert.ok(faceLit(fl.cv, 87 / 240, 0) > 200, 'the pixel needle on the left face');
+    assert.strictEqual(r.layers.bc_faceP.visible, true, 'the power scale shows');
     paint({ rpm: 1800, hvKw: 5, soc: 40, frangeKm: 410 });
     assert.strictEqual(r.bcState.engineOn, true, 'engine running: revs');
-    assert.notStrictEqual(r.layers.bc_faceR._bcKey, powerKey, 'the right face changes its scale');
+    assert.ok(r.layers.bc_faceR && r.layers.bc_faceR.visible && !r.layers.bc_faceP.visible, 'the rev scale shows instead, the power one hidden');
     paint({ rpm: 0, hvKw: -9, soc: 41, frangeKm: 410 });
     assert.strictEqual(r.bcState.engineOn, false, 'regen: back to Power');
     r._hideBierCluster();
@@ -153,7 +158,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     let next = 1;
     r.ClusterRenderCtor = function () {
         return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {}, host() {}, unhost() {}, drop: (ref) => dropped.push(ref),
-            set: (ref, o) => sent.push(['set', ref, o]), image: (o) => { sent.push(['image', o, next]); return next++; }, pixels() { return true; },
+            set: (ref, o) => sent.push(['set', ref, o]), image: (o) => { sent.push(['image', o, next]); return next++; }, pixels: (ref, rects, buf) => { sent.push(['pixels', ref, buf.length]); return true; },
             animate: (ref, o) => { sent.push(['animate', ref, o]); return 1; } };
     };
     r.connect();
@@ -179,9 +184,16 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     assert.strictEqual(anims(leftRef)[0].property, 'rotate');
     assert.ok(anims(leftRef)[0].keys.endsWith('140:' + bc.needleAngle(60 / 240)), 'to 60 km/h: ' + anims(leftRef)[0].keys);
     // the faces carry no needle then
-    const fl = r.layers.bc_faceL, a = bc.needleAngle(60 / 240) * Math.PI / 180;
-    const px = Math.round(bc.FACE / 2 + Math.sin(a) * 200), py = Math.round(bc.FACE / 2 - Math.cos(a) * 200);
-    assert.strictEqual(fl.cv.d[(py * bc.FACE + px) * 4 + 3], 0, 'no needle drawn on the face');
+    const fl = r.layers.bc_faceL;
+    assert.strictEqual(faceLit(fl.cv, 60 / 240), 0, 'no needle drawn on the face');
+    // the right dial switches between revs and power: each scale is drawn once, then only shown or hidden
+    const ps = (rpm, kw, at) => r._paintBierCluster({}, { speedKmh: speed, rpm, hvKw: kw }, 'metric', null, null, null, at);
+    ps(2000, 5, 1010); ps(0, 20, 1020);
+    const faces = () => [r.layers.bc_faceR.ref, r.layers.bc_faceP.ref];
+    const before = sent.filter((m) => m[0] === 'pixels' && faces().includes(m[1])).length;
+    ps(2000, 5, 1030); ps(0, 20, 1040); ps(2200, 5, 1050);
+    assert.strictEqual(sent.filter((m) => m[0] === 'pixels' && faces().includes(m[1])).length, before, 'switching back and forth sends no face again');
+    r.bcLive = () => ({ speedKmh: speed, rpm: 0, hvKw: 20 }); ps(0, 20, 1055);
     speed = 90; r._bcFrame(1060);
     assert.strictEqual(anims(leftRef).length, 1, 'not again within 0.7 of a glide');
     r._bcFrame(1110);
@@ -192,7 +204,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     handlers.layer(leftRef, 'error', 'the renderer refused it');
     assert.ok(dropped.includes(leftRef) && dropped.includes(needles[1][2]), 'both needle layers dropped');
     paint(2000);
-    assert.ok(fl.cv.d[(Math.round(bc.FACE / 2 - Math.cos(bc.needleAngle(90 / 240) * Math.PI / 180) * 200) * bc.FACE + Math.round(bc.FACE / 2 + Math.sin(bc.needleAngle(90 / 240) * Math.PI / 180) * 200)) * 4 + 3] > 200,
+    assert.ok(faceLit(fl.cv, 90 / 240) > 200,
         'the needle is drawn on the face now');
     r._stopBcFrames();
     console.log('ok   GPU needles: turned about the dial centres, a glide per reading, pixels when rejected');
@@ -230,7 +242,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
         return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {}, host() {}, unhost() {}, drop() {}, set: (ref, o) => sent.push(['set', ref, o]),
             image: () => next++, pixels() {}, effect: () => next++, uniform() {}, animate: () => 1,
             font: (o) => { sent.push(['font', o]); return next++; }, text: (o) => { sent.push(['text', o]); return next++; },
-            setText: (ref, t) => sent.push(['setText', t]), textStyle: (ref, o) => sent.push(['style', o.color]) };
+            setText: (ref, t) => sent.push(['setText', t, ref]), textStyle: (ref, o) => sent.push(['style', o.color]) };
     };
     r.connect();
     r.ready = true; r.crTexts = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
@@ -244,9 +256,12 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     assert.ok(sent.find((m) => m[0] === 'font') && text && text[1].size === f.line, 'a font and a text layer for the number');
     assert.strictEqual(text[1].klass, 'overlay', 'the number in the overlay class, over the background');
     assert.ok(!r.layers.bc_num, 'no pixel layer for the number then');
-    assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48']);
+    const numTexts = () => sent.filter((m) => m[0] === 'setText' && m[2] === r._bcText.textRef).map((m) => m[1]);
+    assert.deepStrictEqual(numTexts(), ['48']);
     speed = 56; r._bcFrame(Date.now());
-    assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48', '56'], 'a new speed: one setText');
+    assert.deepStrictEqual(numTexts(), ['48', '56'], 'a new speed: one setText');
+    const valTexts = sent.filter((m) => m[0] === 'setText' && m[2] !== r._bcText.textRef).map((m) => m[1]);
+    assert.ok(valTexts.length >= 1 && valTexts[0] === '5', 'the right dial\'s value is GPU text too: ' + JSON.stringify(valTexts));
     const red = sent.filter((m) => m[0] === 'style').pop()[1];
     assert.ok(red[0] === 1 && red[1] < 0.35, 'over the limit: red');
     const gone = [];
@@ -268,6 +283,7 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     link.data = { eta: { arrival: '08:47', duration: '8 min', distance: '3,4 km', at: t0, seen: t0 } };
     assert.ok(link.eta(t0 + 10000), 'seen 10 s ago: shown');
     assert.strictEqual(link.eta(t0 + 25000), null, 'not seen for 25 s: gone');
+    assert.ok(link.eta(t0 + 25000, true), 'unless the car itself still knows a route: then it stays, no flip to other numbers');
     link.data = { eta: { arrival: '08:47', at: t0 } };
     assert.ok(link.eta(t0 + 25000), 'an older reader without "seen": as before');
     console.log('ok   reader link: an arrival not seen for 20 s goes');
@@ -289,7 +305,8 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
         assert.strictEqual(link.turn(9000), null, 'a turn not seen for 6.5 s is gone');
         assert.strictEqual(link.data.bier, true);
         assert.strictEqual(link.limit(2000), 50);
-        assert.strictEqual(link.limit(7000), null, 'a limit not seen for 5.5 s is gone');
+        assert.strictEqual(link.limit(7000), 50, 'a limit is held a while: the reader does not read it on every picture');
+        assert.strictEqual(link.limit(22000), null, 'and goes after 20 s without a new reading');
         assert.strictEqual(link.alert(2000).label, 'Flitser');
         assert.strictEqual(link.alert(5000), null);
         const quiet = new ReaderLink({ request: () => { throw new Error('asked'); } });

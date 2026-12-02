@@ -21,10 +21,16 @@ const DIAL = { r: 262, a0: 240, sweep: 240, needleIn: 150, needleOut: 250 };
 const LEFT = { cx: 335, cy: 352 }, RIGHT = { cx: 1578, cy: 356 };
 const SPEED_MAX = 240, RPM_MAX = 7000;
 const FACE = 540;                                // a dial's own layer: FACE x FACE round its centre
+// 0.16.1: stored smaller than shown (the renderer scales them up): the background at a third, the faces at two thirds.
+// cluster-render's 16 MB of pixel memory is shared with the map, Bier Route and Bier View's camera (refused when full),
+// and every pixel sent shares the upload budget with the map: 9.6 MB became about 6 MB.
+const FACE_STORE = 360;
 const LAYERS = {
-    bg: { x: 0, y: 0, w: 1920, h: 720, iw: 960, ih: 360 },
-    faceL: { x: LEFT.cx - FACE / 2, y: LEFT.cy - FACE / 2, w: FACE, h: FACE },
-    faceR: { x: RIGHT.cx - FACE / 2, y: RIGHT.cy - FACE / 2, w: FACE, h: FACE },
+    bg: { x: 0, y: 0, w: 1920, h: 720, iw: 640, ih: 240 },
+    faceL: { x: LEFT.cx - FACE / 2, y: LEFT.cy - FACE / 2, w: FACE, h: FACE, iw: FACE_STORE, ih: FACE_STORE },
+    // the right dial's two scales are two layers, one shown: switching between revs and power sends no pixels
+    faceR: { x: RIGHT.cx - FACE / 2, y: RIGHT.cy - FACE / 2, w: FACE, h: FACE, iw: FACE_STORE, ih: FACE_STORE },
+    faceP: { x: RIGHT.cx - FACE / 2, y: RIGHT.cy - FACE / 2, w: FACE, h: FACE, iw: FACE_STORE, ih: FACE_STORE },
     needleL: { x: LEFT.cx - 12, y: LEFT.cy - DIAL.needleOut, w: 24, h: DIAL.needleOut },
     needleR: { x: RIGHT.cx - 12, y: RIGHT.cy - DIAL.needleOut, w: 24, h: DIAL.needleOut },
     infoL: { x: LEFT.cx - 150, y: LEFT.cy + 66, w: 300, h: 150 },
@@ -54,7 +60,7 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 function layout(keepStrip) {
     const l = {};
     Object.keys(LAYERS).forEach((k) => { l[k] = Object.assign({}, LAYERS[k]); });
-    if (keepStrip !== false) { l.bg.h = KEEP_Y; l.bg.ih = KEEP_Y / 2; }
+    if (keepStrip !== false) { l.bg.h = KEEP_Y; l.bg.ih = KEEP_Y / 3; }
     return l;
 }
 
@@ -107,22 +113,23 @@ function rightScale(mode, redlineRpm) {
     return { labels: ['0', '1', '2', '3', '4', '5', '6', '7'], sub: 'x1000 rpm', zone: red < 1 ? { from: red, to: 1, col: COL.redZone } : null };
 }
 
-/** A dial's face in its own FACE x FACE layer (full resolution): scale line, zone, ticks, numbers and its unit. */
+/** A dial's face in its own layer (drawn at the layer's stored size, k = stored / shown): scale line, zone, ticks,
+ * numbers and its unit. */
 function paintFace(cv, labels, sub, zone) {
     cv.clear(COL.clear);
-    const c = FACE / 2, { r, a0, sweep } = DIAL;
-    cv.arc(c, c, r - 46, r - 44, a0, a0 + sweep, COL.line);
-    if (zone) cv.arc(c, c, r - 30, r - 14, a0 + sweep * zone.from, a0 + sweep * zone.to, zone.col);
+    const k = cv.w / FACE, c = cv.w / 2, { a0, sweep } = DIAL, r = DIAL.r * k;
+    cv.arc(c, c, r - 46 * k, r - 44 * k, a0, a0 + sweep, COL.line);
+    if (zone) cv.arc(c, c, r - 30 * k, r - 14 * k, a0 + sweep * zone.from, a0 + sweep * zone.to, zone.col);
     const n = (labels.length - 1) * 5;
     for (let i = 0; i <= n; i++) {
-        const a = rad(a0 + sweep * i / n), major = i % 5 === 0, r0 = r - 14 - (major ? 26 : 12);
-        cv.line(c + Math.sin(a) * (r - 14), c - Math.cos(a) * (r - 14), c + Math.sin(a) * r0, c - Math.cos(a) * r0, major ? 3.2 : 1.6, withA(COL.tick, major ? 255 : 150));
+        const a = rad(a0 + sweep * i / n), major = i % 5 === 0, r1 = r - 14 * k, r0 = r1 - (major ? 26 : 12) * k;
+        cv.line(c + Math.sin(a) * r1, c - Math.cos(a) * r1, c + Math.sin(a) * r0, c - Math.cos(a) * r0, (major ? 3.2 : 1.6) * k * 1.15, withA(COL.tick, major ? 255 : 150));
     }
     labels.forEach((t, i) => {
-        const a = rad(a0 + sweep * i / (labels.length - 1)), rr = r - 72;
-        cv.text(t, c + Math.sin(a) * rr, c - Math.cos(a) * rr + 12, 32, withA(COL.text, 230), Object.assign({ align: 'center' }, LIGHT));
+        const a = rad(a0 + sweep * i / (labels.length - 1)), rr = r - 72 * k;
+        cv.text(t, c + Math.sin(a) * rr, c - Math.cos(a) * rr + 12 * k, Math.round(32 * k), withA(COL.text, 230), Object.assign({ align: 'center' }, LIGHT));
     });
-    if (sub) cv.text(sub, c, c - 112, 22, COL.muted, Object.assign({ align: 'center' }, LABEL));
+    if (sub) cv.text(sub, c, c - 112 * k, Math.round(22 * k), COL.muted, Object.assign({ align: 'center' }, LABEL));
     return cv;
 }
 
@@ -149,10 +156,9 @@ function needleFracs(st) {
 
 /** A needle in pixels, for a service that cannot turn layers: drawn into a face layer at its angle. */
 function paintNeedleOn(cv, frac) {
-    const c = cv.w / 2, a = rad(needleAngle(frac)), s = Math.sin(a), co = -Math.cos(a);
-    for (const [w, al] of [[16, 30], [10, 60], [5, 255]]) {
-        cv.line(c + s * DIAL.needleIn, c + co * DIAL.needleIn, c + s * (DIAL.needleOut - 2), c + co * (DIAL.needleOut - 2), w, withA(COL.needle, al));
-    }
+    const k = cv.w / FACE, c = cv.w / 2, a = rad(needleAngle(frac)), s = Math.sin(a), co = -Math.cos(a);
+    const r0 = DIAL.needleIn * k, r1 = (DIAL.needleOut - 2) * k;
+    for (const [w, al] of [[16, 30], [10, 60], [5, 255]]) cv.line(c + s * r0, c + co * r0, c + s * r1, c + co * r1, w * k, withA(COL.needle, al));
 }
 
 /**
@@ -192,10 +198,12 @@ class GlideAnimator {
  * a few bytes, no pixels. The atlas is drawn here with the same Canvas font as paintNumber, so both ways look the same.
  * The service takes an atlas up to 2048 x 2048 and a line up to 2048 px. */
 const NUMBER = { size: 150, font: 'light', chars: '-0123456789', pad: 6 };
+// 0.16.1: the right dial's value (revs or kW) as GPU text too: it changes several times a second
+const VALUE = { size: 52, font: 'light', chars: '-0123456789', pad: 4 };
 
-/** The number's glyph atlas: { w, h, pixels (r8), line, baselineY, glyphs } for cr.font(). */
-function numberFont(Canvas) {
-    const { size, chars, pad } = NUMBER, opts = { font: NUMBER.font, literal: true };
+/** A glyph atlas for spec (NUMBER or VALUE): { w, h, pixels (r8), line, baselineY, glyphs } for cr.font(). */
+function numberFont(Canvas, spec) {
+    const sp = spec || NUMBER, { size, chars, pad } = sp, opts = { font: sp.font, literal: true };
     const probe = new Canvas(16, 16);
     const adv = Array.from(chars, (ch) => Math.max(1, Math.round(probe.textWidth(ch, size, opts))));
     const base = Math.round(size * 1.1), tall = Math.round(size * 1.5);
@@ -232,6 +240,13 @@ function numberFont(Canvas) {
 
 /** Where the number's baseline is on the panel, and its centre. */
 function numberAnchor() { return { x: LEFT.cx, baseline: LEFT.cy + 52 }; }
+
+/** Where the right dial's value sits (baseline, centre), and its text: revs to 50, or kW without a sign. */
+function valueAnchor() { return { x: RIGHT.cx, baseline: RIGHT.cy + 42 }; }
+function valueText(st) {
+    if (st.engineOn) return String(Math.round((st.rpm || 0) / 50) * 50);
+    return isNum(st.hvKw) ? String(Math.abs(Math.round(st.hvKw))) : '--';
+}
 
 /** The big speed number as pixels (a service without text layers, or one that refused them). */
 function paintNumber(cv, speed, over) {
@@ -277,6 +292,15 @@ function paintInfoLeft(cv, st, units) {
     } else {
         cv.arc(c, sy, r * 0.8, r, 0, 360, withA(COL.line, 255));
     }
+    // 0.16.1: the cruise control's set speed, left of the sign: green while it regulates, grey on standby
+    const cc = st.cruise;
+    if (cc && isNum(cc.speed)) {
+        const on = cc.active === true, col = on ? COL.green : COL.muted;
+        cv.roundRect(2, sy - 30, 92, 60, 14, [24, 26, 30, 255]);
+        cv.strokeRoundRect(2, sy - 30, 92, 60, 14, 2, col);
+        cv.text('CRUISE', 48, sy - 10, 13, col, Object.assign({ align: 'center' }, BOLD));
+        cv.text(String(Math.round(cc.speed)), 48, sy + 21, 28, on ? COL.text : COL.muted, Object.assign({ align: 'center' }, BOLD));
+    }
 }
 
 /** The gear as BMW names it: D4, S4, M4, P, R, N (empty when unknown). */
@@ -295,18 +319,19 @@ function bar(cv, x, y, w, frac, col, label, value) {
 }
 
 /** In the right dial: gear and revs, or eDRIVE / CHARGE and kW; under it petrol range and battery. */
-function paintInfoRight(cv, st) {
+function paintInfoRight(cv, st, valueOnGpu) {
     cv.clear(COL.clear);
     const c = cv.w / 2, oy = LAYERS.infoR.y, cy = RIGHT.cy - oy;
     if (st.engineOn) {
         const g = gearText(st.stage, st.program, st.gear);
         if (g) cv.text(g, c, cy - 10, 44, COL.accent, Object.assign({ align: 'center' }, BOLD));
-        cv.text(String(Math.round((st.rpm || 0) / 50) * 50), c, cy + 42, 52, COL.text, Object.assign({ align: 'center' }, LIGHT));
     } else {
         const regen = isNum(st.hvKw) && st.hvKw < -0.3;
         cv.text(regen ? 'CHARGE' : 'eDRIVE', c, cy - 10, 30, regen ? COL.green : COL.accent, Object.assign({ align: 'center' }, BOLD));
-        cv.text((isNum(st.hvKw) ? Math.abs(Math.round(st.hvKw)) : '--') + ' kW', c, cy + 42, 52, COL.text, Object.assign({ align: 'center' }, LIGHT));
     }
+    // the value itself is GPU text where the service has it (valueOnGpu); its unit stays here
+    if (!valueOnGpu) cv.text(valueText(st), c, cy + 42, VALUE.size, COL.text, Object.assign({ align: 'center' }, LIGHT));
+    cv.text(st.engineOn ? 'rpm' : 'kW', c, cy + 72, 20, COL.muted, Object.assign({ align: 'center' }, LABEL));
     const bx = c - 110, bw = 220;
     bar(cv, bx, cy + 130, bw, isNum(st.rangeF) ? st.rangeF / 650 : null, COL.accent, 'Benzine', isNum(st.rangeF) ? Math.round(st.rangeF) + ' km' : '--');
     const accuLabel = isNum(st.rangeE) && st.rangeE > 0 ? 'Accu · ' + Math.round(st.rangeE) + ' km' : 'Accu';
@@ -332,10 +357,20 @@ function turnIcon(cv, turn, cx, cy, sc) {
         head(cx + dir * 16 * k, cy - 24 * k, dir * 0.64, -0.77);
         cv.polyline([[cx - dir * 6 * k, cy - 2 * k], [cx - dir * 12 * k, cy - 22 * k]], 5 * k, dim);
     } else if (kind === 'roundabout') {
-        cv.arc(cx, cy - 4 * k, 15 * k, 23 * k, 0, 360, dim);
-        cv.polyline([[cx, cy + 30 * k], [cx, cy + 16 * k]], 7 * k, fg);
-        cv.arc(cx, cy - 4 * k, 15 * k, 23 * k, 20, 140, fg);
-        if (turn.exit) cv.text(String(turn.exit), cx, cy + 6 * k, 22 * k, fg, Object.assign({ align: 'center' }, BOLD));
+        // 0.16.1: the way round, as driven here (anticlockwise): in from below, round to the exit, out with an arrow.
+        // Exit 1 right, 2 straight on, 3 left, 4 back; further exits past the back. No exit known: the ring alone.
+        const oy = cy - 2 * k, R = 15 * k, w = 6 * k;
+        cv.arc(cx, oy, R - w / 2, R + w / 2, 0, 360, dim);
+        cv.polyline([[cx, cy + 30 * k], [cx, oy + R]], w, fg);
+        const n = Number.isInteger(turn.exit) && turn.exit > 0 ? turn.exit : 0;
+        if (n) {
+            const at = n === 1 ? 90 : n === 2 ? 0 : n === 3 ? 270 : n === 4 ? 200 : 160;      // degrees, clockwise from up
+            cv.arc(cx, oy, R - w / 2, R + w / 2, at, 180 + (at > 180 ? 360 : 0), fg);
+            const ra = rad(at), ux = Math.sin(ra), uy = -Math.cos(ra);
+            const x0 = cx + ux * R, y0 = oy + uy * R, x1 = cx + ux * (R + 12 * k), y1 = oy + uy * (R + 12 * k);
+            cv.line(x0, y0, x1, y1, w, fg);
+            head(x1, y1, ux, uy);
+        }
     } else {
         cv.polyline([[cx, cy + 30 * k], [cx, cy - 16 * k]], 8 * k, fg);
         head(cx, cy - 16 * k, 0, -1);
@@ -368,10 +403,12 @@ function paintTop(cv, turn, eta, drawArrow) {
     }
     if (turn) {
         if (turn.guide && drawArrow) drawArrow(cv, turn.guide, 40, mid, 0.62, COL.text, withA(COL.muted, 225));
-        else turnIcon(cv, turn, 40, mid + 2, 0.72);
+        else turnIcon(cv, turn, 40, mid + 2, turn.kind === 'roundabout' ? 1.05 : 0.85);
         const dist = turn.dist || '--';
         cv.text(dist, 76, mid + 14, 40, COL.text, BOLD);
-        const road = turn.road ? String(turn.road).trim() : '';
+        let road = turn.road ? String(turn.road).trim() : '';
+        // 0.16.1: a roundabout says which exit, in words, before the street
+        if (turn.kind === 'roundabout' && Number.isInteger(turn.exit) && turn.exit > 0) road = turn.exit + 'e afslag' + (road ? ' · ' + road : '');
         const rx = 76 + cv.textWidth(dist, 40, BOLD) + 18;
         if (road) fitText(cv, road, rx, mid + 11, right - rx, 26, COL.muted, LABEL, 18);
     }
@@ -455,6 +492,6 @@ function paintAlert(cv, alert) {
 module.exports = {
     KEEP_Y, HOLE, DIAL, LEFT, RIGHT, SPEED_MAX, RPM_MAX, FACE, LAYERS, COL, NUMBER,
     layout, mapRect, punch, paintBackground, rightScale, paintFace, paintNeedle, needleAngle, needleFracs, paintNeedleOn,
-    GlideAnimator, numberFont, numberAnchor, paintNumber, paintInfoLeft, gearText, paintInfoRight, turnIcon, paintTop,
+    GlideAnimator, VALUE, numberFont, numberAnchor, valueAnchor, valueText, FACE_STORE, paintNumber, paintInfoLeft, gearText, paintInfoRight, turnIcon, paintTop,
     blitCover, paintMusic, paintAlert,
 };

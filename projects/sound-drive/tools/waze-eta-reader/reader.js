@@ -15,7 +15,7 @@ const CAPTURE_TIMEOUT = 4500;
 const KEEP = 120000;
 const TURN_KEEP = 6000;
 const LEASE = 12000;
-const LIMIT_KEEP = 5000;
+const LIMIT_KEEP = 8000;      // 0.5.8: was 5 s: two readings of the sign must agree within it, and a picture takes a while on the car
 const ALERT_KEEP = 2500;      // 0.5.2: a Waze alert card (speed camera ...) with its distance
 const TURN_MISSES = 4;        // frames in a row without the turn card before it goes
 const LAYOUT_KEEP = 15000;
@@ -285,7 +285,9 @@ function run() {
                 // alert, and the turn and the limit are read all the same
                 const alert = probe.wantsAlert() ? readAlert(frame, dims[0], dims[1], templates) : null;
                 let limit = null;
-                const dock = probe.wantsLimit() && hasWazeDock(frame, dims[0], dims[1]);
+                // 0.5.8: Waze's own arrival or alert card on the picture says it is Waze as well as its dock icon does (the
+                // dock check alone missed the sign whenever the icon looked different: limits read about 1 time in 50)
+                const dock = probe.wantsLimit() && (!!eta || !!alert || hasWazeDock(frame, dims[0], dims[1]));
                 let layout = eta ? eta.layout : alert ? 'fullscreen' :
                     ((dock || probe.wantsManeuvers()) && readMetricTrip(frame, dims[0], dims[1], templates) ? 'fullscreen' : null);
                 if (layout) { knownLayout = layout; knownLayoutAt = capturedAt; }

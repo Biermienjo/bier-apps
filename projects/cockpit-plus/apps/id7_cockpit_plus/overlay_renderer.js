@@ -922,52 +922,78 @@ class OverlayRenderer {
         this.cr.set(n.R.ref, { visible: vis });
     }
 
-    /** The speed number as a cluster-render text layer (0.15.6); null where the service has no text or refused it. */
-    _bcGpuNumber() {
+    /**
+     * GPU text of Bier Cluster (0.15.6 / 0.16.1): 'num' the big speed, 'val' the right dial's revs or kW. A cluster-render
+     * font from a glyph atlas drawn with the same Canvas font, a text layer whose string is set: no pixels per change.
+     * Null where the service has no text or refused it (then the pixel layers draw it).
+     */
+    _bcGpuText(key) {
         const cr = this.cr;
-        if (!cr || !this.crTexts || this._bcTextRefused || typeof cr.font !== 'function' || typeof cr.text !== 'function' ||
+        this._bcTexts = this._bcTexts || {};
+        this._bcTextRefused = this._bcTextRefused || {};
+        if (!cr || !this.crTexts || this._bcTextRefused[key] || typeof cr.font !== 'function' || typeof cr.text !== 'function' ||
             typeof cr.setText !== 'function' || typeof cr.textStyle !== 'function') return null;
-        if (!this._bcText) {
-            const f = bierCluster.numberFont(Canvas), a = bierCluster.numberAnchor(), r = bierCluster.LAYERS.num;
+        if (!this._bcTexts[key]) {
+            const num = key === 'num', spec = num ? bierCluster.NUMBER : bierCluster.VALUE;
+            const a = num ? bierCluster.numberAnchor() : bierCluster.valueAnchor();
+            const f = bierCluster.numberFont(Canvas, spec), w = num ? bierCluster.LAYERS.num.w : 300;
             const fontRef = cr.font({ target: 'panel', w: f.w, h: f.h, pixels: f.pixels, line: f.line, glyphs: f.glyphs });
-            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'overlay', z: 12, x: r.x, y: a.baseline - f.baselineY,
-                w: r.w, h: f.line + 4, font: fontRef, max: 4, align: 'center', size: f.line, color: [1, 1, 1, 1], visible: true, text: '' }) : 0;
+            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'overlay', z: 12, x: Math.round(a.x - w / 2), y: a.baseline - f.baselineY,
+                w, h: f.line + 4, font: fontRef, max: 5, align: 'center', size: f.line, color: [1, 1, 1, 1], visible: true, text: '' }) : 0;
             if (!textRef) {
                 if (fontRef && typeof cr.drop === 'function') cr.drop(fontRef);
-                this._bcTextRefused = true;
+                this._bcTextRefused[key] = true;
                 return null;
             }
             const fl = cr.layers && cr.layers.get ? cr.layers.get(fontRef) : null;
-            this._bcText = { fontRef, textRef, atlasRef: fl && fl.opts ? fl.opts.font : 0, text: '', color: '', visible: true };
+            this._bcTexts[key] = { fontRef, textRef, atlasRef: fl && fl.opts ? fl.opts.font : 0, text: '', color: '', visible: true };
         }
-        return this._bcText;
+        return this._bcTexts[key];
     }
+
+    /** The speed number's GPU text (kept for callers and tests). */
+    _bcGpuNumber() { return this._bcGpuText('num'); }
+    get _bcText() { return this._bcTexts ? this._bcTexts.num || null : null; }
 
     /** A GPU layer of Bier Cluster failed (refused, or a layer in state error): drop it, draw that part as pixels. */
     _bcGpuFailed(ref, why) {
         const drop = (r) => { if (r && this.cr && typeof this.cr.drop === 'function') this.cr.drop(r); };
-        const g = this._bcText;
-        if (g && (ref === g.fontRef || ref === g.textRef || ref === g.atlasRef)) {
-            this._bcTextRefused = true;
-            this._bcText = null;
-            drop(g.textRef); drop(g.fontRef);
-            this.log.warn('Bier Cluster: the speed number goes back to pixels (' + why + ')');
-        }
+        Object.keys(this._bcTexts || {}).forEach((key) => {
+            const g = this._bcTexts[key];
+            if (g && (ref === g.fontRef || ref === g.textRef || ref === g.atlasRef)) {
+                this._bcTextRefused[key] = true;
+                delete this._bcTexts[key];
+                drop(g.textRef); drop(g.fontRef);
+                const l = this.layers.bc_infoR;
+                if (key === 'val' && l) l._bcKey = null;
+                this.log.warn('Bier Cluster: the ' + (key === 'num' ? 'speed number' : 'right dial\'s value') + ' goes back to pixels (' + why + ')');
+            }
+        });
         const n = this._bcNeedles;
         if (n && (ref === n.L.ref || ref === n.R.ref)) {
             this._bcNeedlesRefused = true;
             this._bcNeedles = null;
             drop(n.L.ref); drop(n.R.ref);
-            ['faceL', 'faceR'].forEach((k) => { const l = this.layers['bc_' + k]; if (l) l._bcKey = null; });
+            ['faceL', 'faceR', 'faceP'].forEach((k) => { const l = this.layers['bc_' + k]; if (l) l._bcKey = null; });
             this.log.warn('Bier Cluster: the needles go back to pixels (' + why + ')');
         }
     }
 
     _bcTextVisible(vis) {
-        const g = this._bcText;
-        if (!g || g.visible === vis || !this.cr) return;
-        g.visible = vis;
-        this.cr.set(g.textRef, { visible: vis });
+        Object.keys(this._bcTexts || {}).forEach((key) => {
+            const g = this._bcTexts[key];
+            if (!g || g.visible === vis || !this.cr) return;
+            g.visible = vis;
+            this.cr.set(g.textRef, { visible: vis });
+        });
+    }
+
+    _bcSetText(key, txt, col) {
+        const g = this._bcTexts && this._bcTexts[key];
+        if (!g) return;
+        if (col && g.color !== col.join(' ')) { g.color = col.join(' '); this.cr.textStyle(g.textRef, { color: col }); }
+        if (g.text !== txt) { g.text = txt; this.cr.setText(g.textRef, txt); }
+        if (!g.visible) { g.visible = true; this.cr.set(g.textRef, { visible: true }); }
     }
 
     _stopBcFrames() {
@@ -1001,7 +1027,10 @@ class OverlayRenderer {
         this._upload('bc_' + name);
     }
 
-    /** One step of Bier Cluster's live parts (25 a second): the speed number and the needles, from the newest readings. */
+    /** The speed changed (hub.onSpeedChange): the number and the needle follow at once, not on the next 40 ms step. */
+    bcSpeedNow() { if (this._bcData) this._bcFrame(Date.now()); }
+
+    /** One step of Bier Cluster's live parts (25 a second, and on every speed change): speed, needles, the right value. */
     _bcFrame(now) {
         const data = this._bcData;
         if (!data) return;
@@ -1011,12 +1040,9 @@ class OverlayRenderer {
         const speed = raw === null ? null : (raw < 0.8 ? 0 : raw);
         const shown = speed === null ? null : Math.round(speed);
         const over = typeof data.limit === 'number' && shown !== null && shown > data.limit;
-        const gtext = this._bcGpuNumber();
-        if (gtext) {
-            const txt = shown === null ? '--' : String(shown), col = (over ? bierCluster.COL.red : bierCluster.COL.text).slice(0, 3).map((v) => v / 255).concat([1]);
-            if (gtext.color !== col.join(' ')) { gtext.color = col.join(' '); this.cr.textStyle(gtext.textRef, { color: col }); }
-            if (gtext.text !== txt) { gtext.text = txt; this.cr.setText(gtext.textRef, txt); }
-            this._bcTextVisible(true);
+        this._bcStat('speed', shown, now);
+        if (this._bcGpuText('num')) {
+            this._bcSetText('num', shown === null ? '--' : String(shown), (over ? bierCluster.COL.red : bierCluster.COL.text).slice(0, 3).map((v) => v / 255).concat([1]));
             this._setVisible('bc_num', false);
         } else {
             const num = this.layers.bc_num;
@@ -1029,11 +1055,12 @@ class OverlayRenderer {
                 }
             }
         }
-        const fr = bierCluster.needleFracs(Object.assign({}, data, { speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw) }));
+        const now2 = Object.assign({}, data, { speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw) });
+        if (this._bcGpuText('val')) this._bcSetText('val', bierCluster.valueText(now2));
+        const fr = bierCluster.needleFracs(now2);
         const needles = this._bcGpuNeedles();
         if (needles) {
-            [['L', fr.left], ['R', data.rightMode === fr.mode ? fr.right : null]].forEach(([side, frac]) => {
-                if (frac === null) return;          // the right dial's scale changes on the next tick: the needle with it
+            [['L', fr.left], ['R', fr.right]].forEach(([side, frac]) => {
                 const n = needles[side], keys = n.animator.target([bierCluster.needleAngle(frac)], now);
                 if (keys) n.anim = this.cr.animate(n.ref, { property: 'rotate', keys, interp: 'linear', anim: n.anim }) || n.anim;
             });
@@ -1044,7 +1071,46 @@ class OverlayRenderer {
         if (now - (this._bcPixNeedleAt || 0) < 100) return;
         this._bcPixNeedleAt = now;
         this._bcFace('faceL', data.leftKey, data.paintLeft, fr.left);
-        if (data.rightMode === fr.mode) this._bcFace('faceR', data.rightKey, data.paintRight, fr.right);
+        this._bcFace(data.rightFace, data.rightKey, data.paintRight, fr.right);
+    }
+
+    /* ---- what Bier Cluster does on the car, for /dev/shm/bier-cluster-stats.json (0.16.1) ----
+     * Read it with Phone Terminal: cat /dev/shm/bier-cluster-stats.json. It says whether the GPU parts run, how late the
+     * 40 ms step comes (a busy app), how often the speed changes, how many pixels go out, and what the reader answers. */
+    _bcStat(what, value, now) {
+        const s = this._bcStats || (this._bcStats = { since: now, frames: 0, lateMax: 0, lateSum: 0, speedChanges: 0, speedGapMax: 0,
+            lastSpeed: null, lastSpeedAt: now, blocked: 0, bytes0: this.bytesSent || 0 });
+        if (what === 'frame') {
+            s.frames++;
+            s.lateMax = Math.max(s.lateMax, value); s.lateSum += value;
+            if (this.cr && this.cr.blocked) s.blocked++;
+        } else if (what === 'speed' && value !== s.lastSpeed) {
+            s.speedChanges++;
+            s.speedGapMax = Math.max(s.speedGapMax, now - s.lastSpeedAt);
+            s.lastSpeed = value; s.lastSpeedAt = now;
+        }
+    }
+
+    _bcWriteStats(now, extra) {
+        const s = this._bcStats;
+        if (!s || now - s.since < 5000) return;
+        const secs = (now - s.since) / 1000, link = this.readerLink, d = link.data || {};
+        const age = (v) => (v && typeof v.at === 'number' ? Math.round((now - v.at) / 100) / 10 : null);
+        const out = {
+            at: new Date(now).toISOString(), seconds: Math.round(secs),
+            gpu: { needles: Boolean(this._bcNeedles), number: Boolean(this._bcTexts && this._bcTexts.num), value: Boolean(this._bcTexts && this._bcTexts.val) },
+            step40ms: { frames: s.frames, lateAvgMs: s.frames ? Math.round(s.lateSum / s.frames) : null, lateMaxMs: s.lateMax, socketBlockedPct: s.frames ? Math.round(100 * s.blocked / s.frames) : null },
+            speed: { changesPerSec: Math.round(10 * s.speedChanges / secs) / 10, longestGapMs: s.speedGapMax },
+            pixelsKBperSec: Math.round(((this.bytesSent || 0) - s.bytes0) / 1024 / secs),
+            reader: { error: link.lastError || '', code: d.code || '', pace: d.pace || null, bier: d.bier === true,
+                etaAgeS: age(d.eta), etaSeenAgeS: d.eta && typeof d.eta.seen === 'number' ? Math.round((now - d.eta.seen) / 100) / 10 : null,
+                turnAgeS: age(d.turn), limitAgeS: age(d.limit), heldLimit: link.limit(now) },
+            layers: Object.assign({}, this._bcLayerStates || {}),
+            refused: (this.refused || []).slice(-6),
+        };
+        Object.assign(out, extra || {});
+        try { fs.writeFileSync('/dev/shm/bier-cluster-stats.json', JSON.stringify(out, null, 1)); } catch (e) { /* not on a car */ }
+        this._bcStats = null;
     }
 
     /** Bier Cluster (0.15.0; "Platinum" design 0.16.0): the own design over the whole cluster; see bier_cluster.js. */
@@ -1060,11 +1126,12 @@ class OverlayRenderer {
         const redline = Number(s.bcRedline) || 6500;
         const data = {
             speed, limit, engineOn: st.engineOn, rpm, hvKw: num(t.hvKw), maxKw: Number(s.bcMaxKw) || 100,
-            stage: t.stage, program: t.program, gear: num(t.gear),
+            stage: t.stage, program: t.program, gear: num(t.gear), cruise: t.cruise || null,
             soc: num(t.soc), rangeE: num(t.erangeKm), rangeF: num(t.frangeKm),
             temps: { oil: num(t.oilTempC), coolant: num(t.coolantTempC) }, eta: null,
         };
-        const readerEta = link.eta(now);
+        // 0.16.1: one arrival, the reader's (Waze's own numbers) while Cockpit knows a route; Cockpit's own only without it
+        const readerEta = link.eta(now, Boolean(eta));
         if (readerEta) data.eta = readerEta;
         else if (eta) {
             const mins = typeof eta.remainSec === 'number' && eta.remainSec > 0 ? Math.max(1, Math.round(eta.remainSec / 60)) : null;
@@ -1073,33 +1140,39 @@ class OverlayRenderer {
         }
         const show = (name, vis) => this._setVisible('bc_' + name, vis);
         const get = (name, extra) => this._ensureOrLocal('bc_' + name, Object.assign({ target: 'panel', visible: true, z: 11 }, L[name], extra || {}));
-        // background: half size, drawn once (again if the strip setting changes)
+        // background: a third of the size, drawn once (again if the strip setting changes)
         const bg = get('bg', { z: 8 });
         const bgKey = keep ? 'k' : 'f';
-        if (bg._bcKey !== bgKey || (this.cr && !bg.prevBuf)) {
+        if (bg && (bg._bcKey !== bgKey || (this.cr && !bg.prevBuf))) {
             bierCluster.paintBackground(bg.cv, keep);
             bg._bcKey = bgKey; this._upload('bc_bg', true);
         }
         show('bg', true);
-        // the dial faces: the left one never changes, the right one with the mode (revs or power) and the redline
+        // the dial faces: the left one never changes; the right one has two layers (revs, power), one shown
         const rightMode = data.engineOn ? 'rpm' : 'power', sc = bierCluster.rightScale(rightMode, redline);
         data.rightMode = rightMode;
+        data.rightFace = rightMode === 'rpm' ? 'faceR' : 'faceP';
         data.leftKey = 'speed';
-        data.rightKey = rightMode + '|' + redline;
+        data.rightKey = rightMode === 'rpm' ? 'rpm|' + redline : 'power';
         data.paintLeft = (cv) => bierCluster.paintFace(cv, ['0', '40', '80', '120', '160', '200', '240'], 'km/u', null);
         data.paintRight = (cv) => bierCluster.paintFace(cv, sc.labels, sc.sub, sc.zone);
-        get('faceL', { z: 9 }); get('faceR', { z: 9 });
+        get('faceL', { z: 9 }); get(data.rightFace, { z: 9 });
         const gpuNeedles = this._bcGpuNeedles();
         const frNow = bierCluster.needleFracs(data);
         this._bcFace('faceL', data.leftKey, data.paintLeft, gpuNeedles ? null : frNow.left);
-        this._bcFace('faceR', data.rightKey, data.paintRight, gpuNeedles ? null : frNow.right);
-        show('faceL', true); show('faceR', true);
+        this._bcFace(data.rightFace, data.rightKey, data.paintRight, gpuNeedles ? null : frNow.right);
+        show('faceL', true); show(data.rightFace, true); show(rightMode === 'rpm' ? 'faceP' : 'faceR', false);
         this._bcData = data;
-        if (!this._bcGpuNumber()) { get('num'); show('num', true); }
+        if (!this._bcGpuText('num')) { get('num'); show('num', true); }
+        const valGpu = Boolean(this._bcGpuText('val'));
         this._bcFrame(now);
         if (!this._bcTimer) {
+            this._bcTimerAt = Date.now();
             this._bcTimer = setInterval(() => {
-                try { this._bcFrame(Date.now()); } catch (e) { this._stopBcFrames(); this.log.warn('Bier Cluster frame: ' + (e.message || e)); }
+                const t0 = Date.now();
+                this._bcStat('frame', Math.max(0, t0 - this._bcTimerAt - 40), t0);
+                this._bcTimerAt = t0;
+                try { this._bcFrame(t0); } catch (e) { this._stopBcFrames(); this.log.warn('Bier Cluster frame: ' + (e.message || e)); }
             }, 40);
             if (this._bcTimer.unref) this._bcTimer.unref();
         }
@@ -1111,12 +1184,14 @@ class OverlayRenderer {
         };
         const tUnits = units === 'imperial' ? 'F' : 'C', sp = speed === null ? null : Math.round(speed);
         const over = typeof limit === 'number' && sp !== null && sp > limit;
-        draw('infoL', [limit, over ? 1 : 0, data.temps.oil === null ? 'x' : Math.round(data.temps.oil), data.temps.coolant === null ? 'x' : Math.round(data.temps.coolant), tUnits].join('|'),
+        const cc = data.cruise;
+        draw('infoL', [limit, over ? 1 : 0, data.temps.oil === null ? 'x' : Math.round(data.temps.oil), data.temps.coolant === null ? 'x' : Math.round(data.temps.coolant), tUnits,
+            cc && typeof cc.speed === 'number' ? (cc.active ? 'a' : 's') + Math.round(cc.speed) : '-'].join('|'),
             (cv) => bierCluster.paintInfoLeft(cv, data, tUnits));
         const regen = data.hvKw !== null && data.hvKw < -0.3;
-        draw('infoR', [rightMode, bierCluster.gearText(data.stage, data.program, data.gear), Math.round(rpm / 50), data.hvKw === null ? 'x' : Math.round(data.hvKw), regen ? 1 : 0,
+        draw('infoR', [rightMode, bierCluster.gearText(data.stage, data.program, data.gear), regen ? 1 : 0, valGpu ? 'g' : bierCluster.valueText(data),
             data.rangeF === null ? 'x' : Math.round(data.rangeF), data.soc === null ? 'x' : Math.round(data.soc), data.rangeE === null ? 'x' : Math.round(data.rangeE)].join('|'),
-            (cv) => bierCluster.paintInfoRight(cv, data));
+            (cv) => bierCluster.paintInfoRight(cv, data, valGpu));
         const readerTurn = link.turn(now);
         const turn = readerTurn || (guide ? { guide, dist: (guide.dist ? String(guide.dist) : '--') + (guide.unit ? ' ' + guide.unit : ''), road: guide.road } : null);
         draw('top', [turn ? [turn.kind, turn.exit, turn.dist, turn.road, turn.guide ? guide.kind + guide.dir : ''].join('~') : '-', data.eta ? data.eta.text + '~' + data.eta.remain : '-'].join('|'),
@@ -1127,6 +1202,8 @@ class OverlayRenderer {
         draw('alert', alert ? alert.label + alert.distance : '-', (cv) => bierCluster.paintAlert(cv, alert));
         this.lastSummary.bierCluster = { on: true, limit, engineOn: data.engineOn, reader: link.lastError || 'ok',
             gpuNeedles: Boolean(gpuNeedles), gpuNumber: Boolean(this._bcText) };
+        this._bcWriteStats(now, { panel: { mediaActive: Boolean(m), turnFrom: readerTurn ? 'reader' : guide ? 'cockpit' : 'none',
+            etaFrom: readerEta ? 'reader' : eta ? 'cockpit' : 'none', cruise: cc || null } });
     }
 
     canUsePanel() {
@@ -1332,6 +1409,13 @@ class OverlayRenderer {
         // as a refused message (PROTOCOL.md "Layer states")
         cr.on('layer', (ref, state, reason) => {
             if (state === 'error') this._bcGpuFailed(ref, 'layer ref=' + ref + ' error: ' + (reason || ''));
+            // 0.16.1: a Bier Cluster layer that is not shown (stalled, waiting, error) goes into the stats file
+            const name = Object.keys(this.layers).find((k) => k.indexOf('bc_') === 0 && this.layers[k].ref === ref);
+            if (name) {
+                this._bcLayerStates = this._bcLayerStates || {};
+                if (state === 'shown' || state === 'hidden') delete this._bcLayerStates[name];
+                else this._bcLayerStates[name] = state + (reason ? ': ' + reason : '');
+            }
         });
         cr.connect();
     }
@@ -3471,7 +3555,7 @@ class OverlayRenderer {
     close() {
         this._stopBcFrames();
         this._bcNeedles = null;
-        this._bcText = null;
+        this._bcTexts = {};
         if (this.cr) {
             this.cr.close();
             this.cr = null;

@@ -15,8 +15,8 @@ const read = (kmh) => { time += 1500; reader.start('limit'); reader.result(reade
 assert.strictEqual(read(30), null, 'one frame is not enough');
 assert.strictEqual(read(30).kmh, 30, 'two frames agree');
 assert.strictEqual(read(null).kmh, 30, 'a frame without the sign: the limit stays for a moment');
-time += 6000; reader.start('limit');
-assert.strictEqual(reader.snapshot().limit, null, 'and is gone after five seconds');
+time += 9000; reader.start('limit');
+assert.strictEqual(reader.snapshot().limit, null, 'and is gone after eight seconds (0.5.8: was five)');
 console.log('ok   the reader gives a limit two frames agree on');
 const al = state(() => time);
 al.setFront(true); al.start('alert');

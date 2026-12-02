@@ -213,32 +213,16 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
 
 ## Open items
 
-- [ ] **Bier Cockpit FPS** (map in FullView much less smooth than Robert's; nothing changed for it yet).
-  First look on the Mac (1 Dec 2026, off-car, HUD layers only, a stand-in renderer client): Cockpit's own drawing is
-  cheap, about 3 ms a tick (every 250 ms) and 0.06 MB/s of pixels, 13 layers; so the map's smoothness is probably not
-  Cockpit's drawing but the map stream (waze-on-cluster / cluster-render, packing) or CPU contention (UDS polls every
-  260 / 350 / 420 ms, the 50 ms lane timer): the car's numbers decide (commands below). The cluster-panel path and the
-  GPU speed digits could not be measured off-car.
-  Car numbers (1 Dec 2026, FullView, Waze over CarPlay, driving; waze-on-cluster log and cluster-render status):
-  the decoder takes ~1806 frames a minute (30 a second, no losses), but only 163-217 of them "changed" a minute
-  (about 3.5 a second); cluster-render: 7818 frames through the map layer's buffer, 1586 sent, 5531 "within
-  threshold" (identical to the last), 711 superseded, 2054 budget holds, 258 KB per sent frame, ~1 MB/s of a 5.5 MB/s
-  cap. So the picture Waze sends over CarPlay changes only 3-4 times a second: the choppiness is the source, not
-  Cockpit's drawing or the upload cap. To confirm: the same log with Apple Maps navigating on CarPlay instead (its
-  "changed" per minute should be far higher). Slow start: render up 20:33:20, phone's stream 20:33:46, Cockpit hosting
-  the map on the panel at 20:34:30 (44 s after the stream).
-  Apple Maps on CarPlay instead of Waze (1 Dec): 1084-1261 pictures a minute changed (about 20 a second, so the source
-  is not the limit) yet it did not feel smoother: the limit is the link to the KOMBI. cluster-render's own README: the
-  cap is 5500 KB/s because the cluster flashed black at 8000 and removed a shown map at 5774 KB/s on average, so it
-  cannot be raised. FullView sends 1632 x 660 pixels (hosted from 1088 x 440 stretched to 1632 x 668 at 144,0), about
-  2.1 times the 1088 x 480 of Robert's map: roughly half the updates for the same bytes. Settings that already exist:
-  Cockpit "Full-screen CarPlay map host" = Center Small Map (the OEM 0x100 map, the size of Robert's) for a smoother
-  but smaller map. Loading Cockpit takes tens of ms on the Mac (signals 17, overlay renderer 8, fonts 3), so the ~44 s
-  before Cockpit hosts the map is not its code: get the boot timeline of Cockpit's start from the car. On the car,
-  parked to set up: check Bier Cockpit 0.9.24 is installed; compare FullView with Pure Stock Map; try FullView with
-  the HUD map off. After a ride (not while driving), in Phone Terminal, and send the output:
+- [ ] **Bier Cockpit FPS and slow start** (FullView map much less smooth than Robert's; 1 Dec 2026 measurements).
+  Cockpit's own drawing is cheap (~3 ms a tick, 0.06 MB/s). On the car (Waze over CarPlay) the phone's picture changes only
+  3-4 times a second (163-217 of ~1806 decoded frames a minute "changed"); Apple Maps changes ~20 a second yet did not feel
+  smoother, so the limit is the link to the KOMBI: cluster-render caps at 5500 KB/s (the cluster flashed black at 8000 and
+  dropped a map at 5774 average), so it cannot be raised. FullView sends 1632 x 660, ~2.1 times Robert's 1088 x 480: about
+  half the updates for the same bytes. Smoother but smaller: "Full-screen CarPlay map host" = Center Small Map, or the Bier
+  Cluster small map (about 640 x 380 inside the hole, far fewer bytes; not yet measured). Slow start: render up 20:33:20,
+  phone's stream 20:33:46, Cockpit hosts the map 20:34:30 (44 s after the stream); loading Cockpit takes tens of ms on the
+  Mac, so the delay is not its code: still need the boot timeline from the car. In Phone Terminal after a ride:
   - `grep -E -i "packed|multiple of 4|in the last minute|waze:" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 25`
-    (also: "not a multiple of 4" should be gone in FullView)
   - `grep -v "^#" /var/opt/waze-on-cluster/features.conf`
   - `head -n 60 /run/cluster-render/status.txt`
 - [ ] **Test the seats app** snorkmitzumi's Cockpit (not Bier Cockpit), unchanged, from `snorkmitzumi/idrive-apps`,
@@ -262,7 +246,7 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   lanes under it with the right one white. Alert card: round icon, kind and distance. Speeding: limit sign (white disc,
   red rim) with the true speed in red and "km/u, te snel"; under the limit only the sign. Show red only some km/h over
   the limit (margin: Nathan picks later).
-  - Waze alerts (police, accident, jam, hazard) with their distance. Nothing reads them yet.
+  - Waze alerts (police, accident, jam, hazard) with their distance: the Reader reads them (kind + distance, since 0.5.x) and Bier Cluster shows a chip; real card kinds still to collect (frames list below).
   - Speed limit with the true speed beside it: done in 0.5.0 (see the CarPlay layouts above), to try on the car.
   - Lane guidance: `readLanes` and `drawLanes` exist (fullscreen layout only), not calibrated for this car.
   - Arrival time from `ProjectedModeGuiding.waypoints` when the screen cannot be read (the item above).
@@ -300,9 +284,7 @@ is not yet seen on the car. Bier Map's map settings are kept by its patch servic
   (do not use IterioDev's Drive Recorder code).
 
 
-0.14.6: `mapHostMode` `oem_size`: hosted rectangle at BMW's map window size (panel x 500-1400, y 108-568, plus mapExtendLeft), no mask. Nathan asked for it after FullView/Lite missed. Not tried on the car.
-
-0.14.7: dropped `oem_size` (rectangle, not what Nathan wants: the slanted OEM window shape). Instead setting `mapMaskShape` (1/2/3 = cluster-render mask_mode on FullView's rectangle, + mapExtendLeft) so Nathan can photograph each shape in the car. mask 3 gave an oval in 0.14.3; 2 and 1 untested against his green line.
+Earlier map-shape attempts (`oem_size`, `mapMaskShape` 1/2/3, FullView Lite) never gave Nathan's slanted OEM window; Bier Cluster's hole replaced them (see "Map on the cluster: the options"). `mapMaskShape` and `mapExtendLeft` stay for FullView.
 
 ## Bier Cluster (Bier Cockpit 0.15.1; 0.15.0 tried on the car, 0.15.1 not yet)
 

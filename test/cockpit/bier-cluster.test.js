@@ -78,18 +78,21 @@ function faceLit(cv, frac, channel) {
     const face = new Canvas(bc.FACE_STORE, bc.FACE_STORE), frac = 0.3;
     bc.paintNeedleOn(face, frac);
     assert.ok(faceLit(face, frac) > 200, 'the pixel needle points the same way');
-    // the glide (0.16.6): as long as the gap between readings (40-120 ms), from where the needle is, never ahead of it
-    const g = new bc.GlideAnimator(80);
-    assert.strictEqual(g.target([250], 0), '0:250 80:250');
-    assert.strictEqual(g.target([260], 20), null, 'within 30 ms: not yet');
-    // readings every 50 ms: the glide shortens towards 50 ms, so the needle is never more than a reading behind
-    let keys = null;
-    for (let i = 1; i <= 12; i++) keys = g.target([250 + i * 2], i * 50);
-    const glide = Number(keys.split(' ')[1].split(':')[0]);
-    assert.ok(glide >= 40 && glide <= 60, 'the glide follows the readings: ' + glide);
-    const from = Number(keys.split(' ')[0].split(':')[1]);
-    assert.ok(from <= 272 && from >= 270, 'starts where the needle was, not ahead: ' + keys);
-    assert.strictEqual(g.target([274.01], 1000), null, 'the same place: nothing sent');
+    // the glide (0.16.7): one animation a needle at most every 100 ms, gliding 100 ms from where the needle is
+    const g = new bc.GlideAnimator(100);
+    assert.strictEqual(g.target([250], 0), '0:250 100:250');
+    assert.strictEqual(g.target([260], 50), null, 'within 100 ms: not yet (the cluster queues what comes too fast)');
+    assert.strictEqual(g.target([300], 200), '0:250 100:300', 'from 250, where it is');
+    const k = g.target([320], 250);
+    assert.strictEqual(k, null, '50 ms later: not yet');
+    const k2 = g.target([320], 300).split(' ');
+    assert.strictEqual(k2[0], '0:300', 'the glide to 300 has ended at 300 ms: it starts there');
+    assert.strictEqual(k2[1], '100:320');
+    // at most ten a second however fast the readings come
+    let sentCount = 0;
+    const g2 = new bc.GlideAnimator(100);
+    for (let t = 0; t < 1000; t += 30) if (g2.target([t / 10], t)) sentCount++;
+    assert.ok(sentCount <= 10, 'at most ten a second: ' + sentCount);
     console.log('ok   needles: scale, GPU layer and pixel needle agree, glide from where it is');
 }
 
@@ -155,6 +158,20 @@ function faceLit(cv, frac, channel) {
 // 3b. the needles on the GPU: two image layers turned about the dial centres, each reading a short rotate animation;
 // a layer in state error: back to pixel needles, the needle layers dropped
 {
+    const mk2 = () => {
+        const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
+        const sent = [], handlers = {};
+        let n = 1;
+        r.ClusterRenderCtor = function () {
+            return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {}, host() {}, unhost() {}, drop: (ref) => sent.push(['drop', ref]),
+                set: (ref, o) => sent.push(['set', ref, o]), image: (o) => { sent.push(['image', o, n]); return n++; }, pixels() { return true; },
+                animate: (ref, o) => { sent.push(['animate', ref, o]); return 1; } };
+        };
+        r.connect();
+        r.ready = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
+        r.slotStatus = { safe: true }; r.canUsePanel = () => true; r._readWazeStatus = () => false; r._readClusterRenderStatus = () => {};
+        return { r, sent, handlers };
+    };
     const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
     const sent = [], handlers = {}, dropped = [];
     let next = 1;
@@ -197,10 +214,12 @@ function faceLit(cv, frac, channel) {
     assert.strictEqual(sent.filter((m) => m[0] === 'pixels' && faces().includes(m[1])).length, before, 'switching back and forth sends no face again');
     r.bcLive = () => ({ speedKmh: speed, rpm: 0, hvKw: 20 }); ps(0, 20, 1055);
     speed = 90; r._bcFrame(1060);
-    assert.strictEqual(anims(leftRef).length, 2, 'a new speed goes out at once (0.16.6)');
-    assert.ok(anims(leftRef)[1].keys.endsWith(':' + bc.needleAngle(90 / 240)));
-    speed = 91; r._bcFrame(1075);
-    assert.strictEqual(anims(leftRef).length, 2, 'but not twice within 30 ms');
+    assert.strictEqual(anims(leftRef).length, 1, 'not within 100 ms of the last (0.16.7)');
+    r._bcFrame(1110);
+    assert.strictEqual(anims(leftRef).length, 2, 'then the next glide');
+    const to = Number(anims(leftRef)[1].keys.split(' ')[1].split(':')[1]);
+    assert.ok(to > bc.needleAngle(90 / 240) && to <= bc.needleAngle(96 / 240) + 0.01, 'aimed a little ahead of 90 km/h while it rises: ' + to);
+    speed = 91;
     r._stopBcFrames();
     // the renderer rejects the needle layer: pixels again, both needle layers dropped
     handlers.layer(leftRef, 'error', 'the renderer refused it');
@@ -209,6 +228,18 @@ function faceLit(cv, frac, channel) {
     assert.ok(faceLit(fl.cv, 91 / 240) > 200,
         'the needle is drawn on the face now');
     r._stopBcFrames();
+    // 0.16.7: a service without animations (animate refused): the needles are turned by set(), not drawn as pixels
+    {
+        const t2 = mk2();
+        t2.r.bcLive = () => ({ speedKmh: 80, rpm: 0, hvKw: 20 });
+        t2.r._paintBierCluster({}, { speedKmh: 80, rpm: 0, hvKw: 20 }, 'metric', null, null, null, 5000);
+        const nref = t2.sent.find((m) => m[0] === 'image' && m[1].w === 24)[2];
+        t2.handlers.refused('animate', nref, 'unknown op');
+        t2.r._bcFrame(5200);
+        assert.ok(t2.r._bcNeedles && t2.sent.some((m) => m[0] === 'set' && m[1] === nref && typeof m[2].rotate === 'number'), 'turned by set()');
+        assert.ok(!t2.sent.some((m) => m[0] === 'drop' && m[1] === nref), 'and kept');
+        t2.r._stopBcFrames();
+    }
     console.log('ok   GPU needles: turned about the dial centres, a glide per reading, pixels when rejected');
 }
 
@@ -260,8 +291,10 @@ function faceLit(cv, frac, channel) {
     assert.ok(!r.layers.bc_num, 'no pixel layer for the number then');
     const numTexts = () => sent.filter((m) => m[0] === 'setText' && m[2] === r._bcText.textRef).map((m) => m[1]);
     assert.deepStrictEqual(numTexts(), ['48']);
-    speed = 56; r._bcFrame(Date.now());
-    assert.deepStrictEqual(numTexts(), ['48', '56'], 'a new speed: one setText');
+    speed = 52; r._bcFrame(Date.now() + 20);
+    assert.deepStrictEqual(numTexts(), ['48'], 'not within 80 ms of the last (0.16.7)');
+    speed = 56; r._bcFrame(Date.now() + 100);
+    assert.deepStrictEqual(numTexts(), ['48', '56'], 'then the newest');
     const valTexts = sent.filter((m) => m[0] === 'setText' && m[2] !== r._bcText.textRef).map((m) => m[1]);
     assert.ok(valTexts.length >= 1 && valTexts[0] === '5', 'the right dial\'s value is GPU text too: ' + JSON.stringify(valTexts));
     const red = sent.filter((m) => m[0] === 'style').pop()[1];

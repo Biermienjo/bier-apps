@@ -485,3 +485,12 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   400 ms); the countdown takes a new reading every 40 ms step. Reader 0.6.0: a new turn right after the last was passed
   (it was at 50 m or less) or a jump up of more than 100 m (a reroute) counts on its first picture (`quick` in state()).
   Versions: 0.6.0 rather than 0.5.10, in case the Store compares versions as text.
+
+### Cockpit 0.16.7: cards centred, needles behind under hard acceleration (car, Dec 2026; not tried on the car)
+- Map, top bar, music and alert sat right of the middle: `HOLE.x` 650 -> 636 (dials' outer edges 605 and 1308).
+- Needles and speed fell further behind when the speed changed fast. Likely cause: 0.16.6 sent a reading as often as
+  every 30 ms per needle plus a `setText` per km/h, so under hard acceleration messages queued in cluster-render.
+  Now: each needle a fixed 100 ms glide, at most one every 100 ms; the speed number `setText` at most every 80 ms, the
+  right value every 150 ms; the needles aim 100 ms ahead (speed rate, at most 6 km/h / 400 rpm), so the glide does not
+  trail. A refused `animate` switches the needles to plain `set({ rotate })` (at most every 50 ms). The stats file says
+  `gpu.needleMode`. Check `/dev/shm/bier-cluster-stats.json` after a drive if it still lags.

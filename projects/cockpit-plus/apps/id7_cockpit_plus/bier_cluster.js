@@ -16,7 +16,8 @@
  */
 
 const KEEP_Y = 660;                              // BMW's own bottom strip starts here
-const HOLE = { x: 650, y: 120, w: 640, h: 380, r: 26, outset: 14 };     // the map window
+// 0.16.7: centred between the dials (their outer edges at 605 and 1308; the middle 956.5), was 650 (13 px right)
+const HOLE = { x: 636, y: 120, w: 640, h: 380, r: 26, outset: 14 };     // the map window
 const DIAL = { r: 262, a0: 240, sweep: 240, needleIn: 150, needleOut: 250 };
 const LEFT = { cx: 335, cy: 352 }, RIGHT = { cx: 1578, cy: 356 };
 const SPEED_MAX = 240, RPM_MAX = 7000;
@@ -169,16 +170,15 @@ function paintNeedleOn(cv, frac) {
  */
 class GlideAnimator {
     /**
-     * 0.16.6 (Nathan: the needles lagged behind the number): the glide lasts as long as the time between two readings
-     * (measured, 40-120 ms) instead of a fixed 140 ms, a new reading goes out at once (at most every 30 ms), and it starts
-     * where the needle was 10 ms ago. So the needle is at most one reading behind, and still moves without steps.
+     * 0.16.7: one animation per needle at most every glide (100 ms), each gliding 100 ms from where the needle is now.
+     * 0.16.6 sent one per reading (up to 33 a second a needle): under hard acceleration the messages queued up in the
+     * cluster and the needles fell seconds behind. The caller aims a little ahead (the speed's trend), so a needle
+     * gliding 100 ms does not trail.
      */
     constructor(glideMs) {
-        this.glideMs = glideMs || 80;
-        this.gap = this.glideMs;
-        this.spacing = 30;
-        this.lag = 10;
-        this.from = null; this.to = null; this.at = 0; this.lastNew = 0;
+        this.glideMs = glideMs || 100;
+        this.spacing = this.glideMs;
+        this.from = null; this.to = null; this.at = 0;
     }
 
     /** Where the renderer has it now. */
@@ -188,14 +188,11 @@ class GlideAnimator {
         return this.to.map((v, i) => this.from[i] + (v - this.from[i]) * f);
     }
 
-    /** A new target: the keys to send ('0:v 80:v'), or null when it is (nearly) there or the last one is too new. */
+    /** A new target: the keys to send ('0:v 100:v'), or null when it is (nearly) there or the last one is too new. */
     target(values, t) {
         if (this.to && values.every((v, i) => Math.abs(v - this.to[i]) < 0.05)) return null;
         if (this.to && t - this.at < this.spacing) return null;
-        if (this.lastNew) this.gap = this.gap * 0.7 + clamp(t - this.lastNew, 20, 400) * 0.3;
-        this.lastNew = t;
-        const cur = this.now(t - this.lag) || values;
-        this.glideMs = Math.round(clamp(this.gap, 40, 120));
+        const cur = this.now(t) || values;
         this.from = cur; this.to = values.slice(); this.at = t;
         const k = (v) => v.map((x) => Math.round(x * 100) / 100).join(',');
         return '0:' + k(cur) + ' ' + this.glideMs + ':' + k(values);

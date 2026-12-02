@@ -934,7 +934,7 @@ class OverlayRenderer {
                 const cv = new Canvas(r.w, r.h);
                 bierCluster.paintNeedle(cv);
                 cr.pixels(ref, null, Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length));
-                return { ref, anim: 0, animator: new bierCluster.GlideAnimator(80) };
+                return { ref, anim: 0, animator: new bierCluster.GlideAnimator(100), setAt: 0, setTo: null };
             };
             const L = make(bierCluster.LAYERS.needleL), R = L ? make(bierCluster.LAYERS.needleR) : null;
             if (!L || !R) {
@@ -990,8 +990,15 @@ class OverlayRenderer {
     get _bcText() { return this._bcTexts ? this._bcTexts.num || null : null; }
 
     /** A GPU layer of Bier Cluster failed (refused, or a layer in state error): drop it, draw that part as pixels. */
-    _bcGpuFailed(ref, why) {
+    _bcGpuFailed(ref, why, op) {
         const drop = (r) => { if (r && this.cr && typeof this.cr.drop === 'function') this.cr.drop(r); };
+        // 0.16.7: a service that turns layers but has no animations: the needles are turned by set() instead of pixels
+        const nd = this._bcNeedles;
+        if (op === 'animate' && nd && (ref === nd.L.ref || ref === nd.R.ref)) {
+            if (!this._bcNeedleSet) this.log.warn('Bier Cluster: no animations; the needles are turned directly (' + why + ')');
+            this._bcNeedleSet = true;
+            return;
+        }
         Object.keys(this._bcTexts || {}).forEach((key) => {
             const g = this._bcTexts[key];
             if (g && (ref === g.fontRef || ref === g.textRef || ref === g.atlasRef)) {
@@ -1031,11 +1038,13 @@ class OverlayRenderer {
         });
     }
 
-    _bcSetText(key, txt, col) {
+    /** Sets a GPU text; minGap (ms): not more often than that (0.16.7: the cluster queues what comes too fast). */
+    _bcSetText(key, txt, col, minGap, now) {
         const g = this._bcTexts && this._bcTexts[key];
         if (!g) return;
         if (col && g.color !== col.join(' ')) { g.color = col.join(' '); this.cr.textStyle(g.textRef, { color: col }); }
-        if (g.text !== txt) { g.text = txt; this.cr.setText(g.textRef, txt); }
+        const t = typeof now === 'number' ? now : Date.now();
+        if (g.text !== txt && !(minGap && g.at && t - g.at < minGap)) { g.text = txt; g.at = t; this.cr.setText(g.textRef, txt); }
         if (!g.visible) { g.visible = true; this.cr.set(g.textRef, { visible: true }); }
     }
 
@@ -1162,7 +1171,7 @@ class OverlayRenderer {
         this._bcStat('speed', shown, now);
         this._bcOdo.add(now, speed === null ? 0 : speed);
         if (this._bcGpuText('num')) {
-            this._bcSetText('num', shown === null ? '--' : String(shown), (over ? bierCluster.COL.red : bierCluster.COL.text).slice(0, 3).map((v) => v / 255).concat([1]));
+            this._bcSetText('num', shown === null ? '--' : String(shown), (over ? bierCluster.COL.red : bierCluster.COL.text).slice(0, 3).map((v) => v / 255).concat([1]), 80, now);
             this._setVisible('bc_num', false);
         } else {
             const num = this.layers.bc_num;
@@ -1176,7 +1185,7 @@ class OverlayRenderer {
             }
         }
         const now2 = Object.assign({}, data, { speed, rpm: pick(live.rpm, data.rpm), hvKw: pick(live.hvKw, data.hvKw) });
-        if (this._bcGpuText('val')) this._bcSetText('val', bierCluster.valueText(now2));
+        if (this._bcGpuText('val')) this._bcSetText('val', bierCluster.valueText(now2), null, 150, now);
         // 0.16.6: a new reading from the reader is taken up at once, not on the next 250 ms tick
         if (this._bcDistMode === 'count') {
             const rt = this.readerLink.turn(now);
@@ -1186,11 +1195,29 @@ class OverlayRenderer {
         if (this._bcDistMode && this._bcGpuText('dist')) {
             this._bcSetText('dist', this._bcDistMode === 'count' ? this._bcTurnCount.value(this._bcOdo) : this._bcDistMode === 'fixed' ? this._bcDistFixed : '');
         }
-        const fr = bierCluster.needleFracs(now2);
+        // 0.16.7: the needles aim where the speed and revs will be when their 100 ms glide ends (the trend of the last
+        // readings, at most 6 km/h or 400 rpm ahead), so they do not trail under hard acceleration or braking
+        const lead = (key, v, max) => {
+            const tr = this._bcTrend = this._bcTrend || {};
+            const p = tr[key];
+            if (typeof v !== 'number') return v;
+            if (!p || now - p.t > 1000) { tr[key] = { v, t: now, rate: 0 }; return v; }
+            if (v !== p.v && now > p.t) { p.rate = p.rate * 0.5 + ((v - p.v) / (now - p.t)) * 0.5; p.v = v; p.t = now; }
+            else if (now - p.t > 300) p.rate = 0;                  // steady: no lead
+            return v + Math.max(-max, Math.min(max, p.rate * 100));
+        };
+        const aim = Object.assign({}, now2, { speed: lead('speed', now2.speed, 6), rpm: lead('rpm', now2.rpm, 400) });
+        const fr = bierCluster.needleFracs(aim);
         const needles = this._bcGpuNeedles();
         if (needles) {
             [['L', fr.left], ['R', fr.right]].forEach(([side, frac]) => {
-                const n = needles[side], keys = n.animator.target([bierCluster.needleAngle(frac)], now);
+                const n = needles[side], angle = bierCluster.needleAngle(frac);
+                if (this._bcNeedleSet) {
+                    // a service without animations: the turn set straight, at most every 50 ms
+                    if ((n.setTo === null || Math.abs(angle - n.setTo) > 0.3) && now - n.setAt >= 50) { n.setTo = angle; n.setAt = now; this.cr.set(n.ref, { rotate: angle }); }
+                    return;
+                }
+                const keys = n.animator.target([angle], now);
                 if (keys) n.anim = this.cr.animate(n.ref, { property: 'rotate', keys, interp: 'linear', anim: n.anim }) || n.anim;
             });
             this._bcNeedlesVisible(true);
@@ -1199,8 +1226,10 @@ class OverlayRenderer {
         // pixel needles (a service that cannot turn layers): at most ten times a second
         if (now - (this._bcPixNeedleAt || 0) < 100) return;
         this._bcPixNeedleAt = now;
-        this._bcFace('faceL', data.leftKey, data.paintLeft, fr.left);
-        this._bcFace(data.rightFace, data.rightKey, data.paintRight, fr.right);
+        // (no lead here: pixel needles do not glide)
+        const plain = bierCluster.needleFracs(now2);
+        this._bcFace('faceL', data.leftKey, data.paintLeft, plain.left);
+        this._bcFace(data.rightFace, data.rightKey, data.paintRight, plain.right);
     }
 
     /* ---- what Bier Cluster does on the car, for /dev/shm/bier-cluster-stats.json (0.16.1) ----
@@ -1227,7 +1256,8 @@ class OverlayRenderer {
         const age = (v) => (v && typeof v.at === 'number' ? Math.round((now - v.at) / 100) / 10 : null);
         const out = {
             at: new Date(now).toISOString(), seconds: Math.round(secs),
-            gpu: { needles: Boolean(this._bcNeedles), number: Boolean(this._bcTexts && this._bcTexts.num), value: Boolean(this._bcTexts && this._bcTexts.val) },
+            gpu: { needles: Boolean(this._bcNeedles), needleMode: this._bcNeedles ? (this._bcNeedleSet ? 'set' : 'animate') : 'pixels',
+                faces: Object.keys(this._bcEtc || {}).length ? 'etc2' : 'images', number: Boolean(this._bcTexts && this._bcTexts.num), value: Boolean(this._bcTexts && this._bcTexts.val) },
             step40ms: { frames: s.frames, lateAvgMs: s.frames ? Math.round(s.lateSum / s.frames) : null, lateMaxMs: s.lateMax, socketBlockedPct: s.frames ? Math.round(100 * s.blocked / s.frames) : null },
             speed: { changesPerSec: Math.round(10 * s.speedChanges / secs) / 10, longestGapMs: s.speedGapMax },
             pixelsKBperSec: Math.round(((this.bytesSent || 0) - s.bytes0) / 1024 / secs),
@@ -1560,7 +1590,7 @@ class OverlayRenderer {
         cr.on('refused', (op, ref, reason) => {
             const msg = op + ' ref=' + ref + ': ' + reason;
             if (this.refused.length < 16) this.refused.push(msg);
-            this._bcGpuFailed(ref, msg);
+            this._bcGpuFailed(ref, msg, op);
             this.log.warn('cluster-render refused ' + msg);
         });
         // a layer the renderer itself rejects (a shader that does not compile) comes as a layer in state 'error', not

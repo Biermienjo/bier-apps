@@ -476,3 +476,4 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   in its header; encoded once per scale and kept in the data folder (`bc-face-<hash>.etc2`). Only with GPU needles;
   refused or a layer in state error: back to the image faces. Layout: the road text now starts at a fixed place
   (`ROAD_X`) and the music track has a fixed width, so the GPU parts can sit over them.
+- 0.16.5: no street name in the top bar (Nathan: not needed); a roundabout keeps "3e afslag".

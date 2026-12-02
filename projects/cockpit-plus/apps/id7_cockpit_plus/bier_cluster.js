@@ -424,9 +424,8 @@ function paintTop(cv, turn, eta, drawArrow, distOnGpu) {
         else turnIcon(cv, turn, 40, mid + 2, turn.kind === 'roundabout' ? 1.05 : 0.85);
         const dist = turn.dist || '--';
         if (!distOnGpu) cv.text(dist, DIST_X, mid + 14, 40, COL.text, BOLD);
-        let road = turn.road ? String(turn.road).trim() : '';
-        // 0.16.1: a roundabout says which exit, in words, before the street
-        if (turn.kind === 'roundabout' && Number.isInteger(turn.exit) && turn.exit > 0) road = turn.exit + 'e afslag' + (road ? ' · ' + road : '');
+        // 0.16.5: no street name (Nathan does not need it); a roundabout still says which exit, in words
+        const road = turn.kind === 'roundabout' && Number.isInteger(turn.exit) && turn.exit > 0 ? turn.exit + 'e afslag' : '';
         const rx = ROAD_X;
         if (road) fitText(cv, road, rx, mid + 11, right - rx, 26, COL.muted, LABEL, 18);
     }

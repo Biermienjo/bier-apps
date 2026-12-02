@@ -204,7 +204,7 @@ const VALUE = { size: 52, font: 'light', chars: '-0123456789', pad: 4 };
 const DIST = { size: 40, font: 'bold', chars: '0123456789 ,.kmi-', pad: 4 };
 const MTIME = { size: 20, font: 'label', chars: '0123456789:/ ', pad: 3 };
 const DIST_X = 76;                         // in the top bar, where the distance starts
-const ROAD_X = DIST_X + 172;               // the street after it at a fixed place (the distance may be GPU text)
+const ROAD_X = DIST_X + 150;               // the street after it at a fixed place (the distance may be GPU text)
 const MUSIC_TRACK = { x: 12 + 104 + 18, y: 4 + 98, h: 6, right: 140 };   // in the music card: the progress track
 /**
  * The GPU texts: spec, where (x as align says, baseline), align, width, colour (0..1). Panel pixels.
@@ -414,8 +414,8 @@ function paintTop(cv, turn, eta, drawArrow, distOnGpu) {
         cv.text(time, right, mid + 14, 40, COL.text, Object.assign({ align: 'right' }, BOLD));
         right -= cv.textWidth(time, 40, BOLD) + 16;
         if (eta.remain) {
-            const rw = Math.min(cv.textWidth(eta.remain, 22, LABEL), 190);
-            fitText(cv, eta.remain, right - rw, mid + 12, rw, 22, COL.muted, LABEL, 16);
+            const rw = Math.min(cv.textWidth(eta.remain, 20, LABEL), 150);
+            fitText(cv, eta.remain, right - rw, mid + 12, rw, 20, COL.muted, LABEL, 16);
             right -= rw + 20;
         }
     }
@@ -427,7 +427,7 @@ function paintTop(cv, turn, eta, drawArrow, distOnGpu) {
         // 0.16.5: no street name (Nathan does not need it); a roundabout still says which exit, in words
         const road = turn.kind === 'roundabout' && Number.isInteger(turn.exit) && turn.exit > 0 ? turn.exit + 'e afslag' : '';
         const rx = ROAD_X;
-        if (road) fitText(cv, road, rx, mid + 11, right - rx, 26, COL.muted, LABEL, 18);
+        if (road) fitText(cv, road, rx, mid + 11, right - rx, 26, COL.text, BOLD, 20);
     }
     return true;
 }

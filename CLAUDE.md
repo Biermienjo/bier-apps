@@ -444,3 +444,10 @@ Nathan's ten points, what was done, what still needs the car:
    for lanes; the stats file; what exactly shows at start; Bier View's version and what the transition looks like).
 Comfort 0.5.1: the cold-start rule is weighed again when its settings change in READY (Nathan set 10 at 9 C mid-drive),
 the outside temperature is asked for (it is only sent on change) and counts up to an hour old, the rule waits 3 min.
+- 9 (Nathan: BMW's original cluster, for a long time, at a start): not found in code. cluster-render retries a panel the
+  stock HMI holds after 2, 5, 10, 20, then every 30 s (PROTOCOL `contend`), and Cockpit's own start was 44 s late on
+  1 Dec. Cockpit 0.16.2 writes `/dev/shm/bier-cockpit-boot.json`: head-unit uptime when the app loaded, seconds to
+  cluster-render ready / first frame / panel allowed / Bier Cluster drawn, and the panel target's states and holders.
+- 10 (Bier View's camera choppy): the camera was decoded at 1088x408 (666 KB a moving picture) while shown at 672x252,
+  sharing the 5500 KB/s budget with the map. Bier View Camera 0.5.1 (conf only, binary unchanged; it still calls itself
+  0.5.0 in its log) decodes at 704x264 (264 KB), tex_level_bits 2 and dirty_threshold 8 again; Bier View 0.9.1 requires it.

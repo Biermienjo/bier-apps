@@ -736,6 +736,11 @@ class OverlayRenderer {
         this.lastWazeCheck = 0;
         this.lastCrStatusCheck = 0;
         this.slotStatus = inspectClusterSlotConfig(this.confDir);
+        // 0.16.2: when Bier Cockpit got going after a start, for /dev/shm/bier-cockpit-boot.json (Nathan: "sometimes BMW's
+        // own cluster, for a long time"): the app late, or the panel held by BMW? Read with Phone Terminal.
+        let hostUp = null;
+        try { hostUp = Math.round(Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0])); } catch (e) { /* not a car */ }
+        this._boot = { appLoadedAt: new Date().toISOString(), headUnitUpS: hostUp, marks: {}, panel: [] };
         this.bytesSent = 0;
         this.lastHudNavKey = '';
         this.lastHudRoadKey = '';
@@ -871,6 +876,21 @@ class OverlayRenderer {
         } else if (typeof this.cr.unhost === 'function') {
             this.cr.unhost('map');
         }
+    }
+
+    /** A first time in the start (once each), or a panel target event; written to /dev/shm/bier-cockpit-boot.json. */
+    _bootMark(what, panelEvent) {
+        const b = this._boot;
+        if (!b) return;
+        const sinceS = Math.round((Date.now() - Date.parse(b.appLoadedAt)) / 100) / 10;
+        if (panelEvent) {
+            b.panel.push(Object.assign({ atS: sinceS }, panelEvent));
+            if (b.panel.length > 16) b.panel.shift();
+        } else {
+            if (b.marks[what] !== undefined) return;
+            b.marks[what] = sinceS;
+        }
+        try { fs.writeFileSync('/dev/shm/bier-cockpit-boot.json', JSON.stringify(b, null, 1)); } catch (e) { /* not a car */ }
     }
 
     _hideBierCluster() {
@@ -1115,6 +1135,7 @@ class OverlayRenderer {
 
     /** Bier Cluster (0.15.0; "Platinum" design 0.16.0): the own design over the whole cluster; see bier_cluster.js. */
     _paintBierCluster(s, t, units, media, guide, eta, now) {
+        this._bootMark('Bier Cluster drawn');
         const keep = s.bcKeepStrip !== false, L = bierCluster.layout(keep), st = this.bcState;
         const link = this.readerLink;
         link.poll(now, true, s.bcAlerts !== false, true);
@@ -1344,6 +1365,7 @@ class OverlayRenderer {
         const cr = new this.ClusterRenderCtor('id7_cockpit_plus', this.socketPath);
         this.cr = cr;
         cr.on('ready', () => {
+            this._bootMark('cluster-render ready');
             this.ready = true;
             this.connected = true;
             this.targets = cr.targets || '';
@@ -1373,6 +1395,7 @@ class OverlayRenderer {
             this.hostConfigKey = '';
         });
         cr.on('target', (target, state, holder, reason) => {
+            if (target === 'panel') this._bootMark('', { state: String(state || ''), holder: String(holder || ''), reason: String(reason || '') });
             if (target !== 'map') return;
             this.mapTargetState = String(state || '');
             this.mapTargetReason = String(reason || '');
@@ -1494,6 +1517,8 @@ class OverlayRenderer {
             panelAllowed = canPanel && !nativePanelReleased;
             showMapOverlay = !canPanel && s.fallbackMapBar !== false && wazeOn;
         }
+        this._bootMark('first frame');
+        if (panelAllowed) this._bootMark('panel allowed');
         const wantHostMode = (panelAllowed && !isOuterOnlyMode) ? rawMapMode : 'native';
         this._syncMapHost(wantHostMode, s.mapBezelFeather || 'standard', false, panelAllowed && !isOuterOnlyMode, s.mapBezelFeatherCustomPx);
         this._markMapHost(this.mapBier && panelAllowed && wantHostMode === rawMapMode, now);

@@ -10,7 +10,8 @@ const UI = require('./kit/bierui');
 const G = require('./kit/gauges');
 const { createComfort, seatPlan } = require('./comfort');
 const { driverDoorOpen } = require('./easy_exit');
-const { MOTORS, PLUS, MINUS } = require('./seat_mover');
+const { MOTORS } = require('./seat_mover');
+const seatView = require('./seat_view');
 
 function background(ctx) {
     const { app, settings, signals, log, dataDir } = ctx;
@@ -137,8 +138,10 @@ function start(ctx) {
     function releaseAll() { if (comfort) { comfort.release('driver'); comfort.release('passenger'); } }
 
     // hold to move: the whole gesture is ours when it starts on a motor button (kit/fullscreen.js drag)
-    const canHold = FS.drag(ctx, (x, y) => holdRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h), (phase, x, y) => {
-        const r = holdRects.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
+    // a round button takes a touch within its circle (and a little around it, a finger is not a point)
+    const inside = (q, x, y) => Math.hypot(x - (q.x + q.w / 2), y - (q.y + q.h / 2)) <= q.w / 2 + 8;
+    const canHold = FS.drag(ctx, (x, y) => holdRects.some((r) => inside(r, x, y)), (phase, x, y) => {
+        const r = holdRects.find((q) => inside(q, x, y));
         if (phase === 1 && r) press(r.side, r.m, r.dir, false);
         else if (phase === 2 && holding && (!r || r.m !== holding.m || r.dir !== holding.dir)) releaseAll();   // slid off the button
         else if (phase === 3) releaseAll();
@@ -158,26 +161,19 @@ function start(ctx) {
             if (comfort && !seat.checked) comfort.probe(false);
             return;
         }
-        const listW = 760, rowH = 50, y0 = top + 70;
+        // 0.5.2: the seat itself, with round arrow buttons next to the part each one moves (seat_view.js)
+        const listW = 760, y0 = top + 70;
         UI.card(cv, x0, y0, listW, bottom - y0);
         holdRects = [];
-        let row = 0;
-        MOTORS.forEach((d) => {
-            const mot = seat.motors[d.m];
-            if (!mot || !mot.fitted && !mot.usable) return;
-            const y = y0 + 10 + row * rowH;
-            row++;
-            UI.text(cv, d.name, x0 + 28, y + 30, 21, mot.usable ? UI.C.text : UI.C.faint, { bold: true });
-            if (!mot.usable) { UI.text(cv, mot.why, x0 + 300, y + 30, 18, UI.C.faint); return; }
-            [[MINUS, d.minus, 300], [PLUS, d.plus, 520]].forEach(([dir, label, bx]) => {
-                const on = holding && holding.side === side && holding.m === d.m && holding.dir === dir;
-                const rx = x0 + bx, ry = y + 3, rw = 200, rh = 44;
-                cv.roundRect(rx, ry, rw, rh, rh / 2, on ? UI.C.accent : UI.C.pill);
-                UI.text(cv, label, rx + rw / 2, ry + rh / 2 + 7, 19, UI.C.text, { align: 'center', bold: true });
-                if (canHold) holdRects.push({ x: rx, y: ry, w: rw, h: rh, side, m: d.m, dir });
-                else UI.tap(cv, 'mv_' + d.m + '_' + dir, rx, ry, rw, rh, () => press(side, d.m, dir, true), rh / 2);
-            });
+        const held = holding && holding.side === side ? holding : null;
+        seatView.drawSeat(cv, x0, y0, seat.motors, held).forEach((b) => {
+            if (!b.usable) return;
+            if (canHold) holdRects.push({ x: b.x, y: b.y, w: b.w, h: b.h, side, m: b.m, dir: b.dir, name: b.name });
+            else UI.tap(cv, 'mv_' + b.m + '_' + b.dir, b.x, b.y, b.w, b.h, () => press(side, b.m, b.dir, true), b.w / 2);
         });
+        UI.text(cv, side === 'driver' ? 'Driver' : 'Passenger', x0 + 24, y0 + 36, 22, UI.C.text, { bold: true });
+        UI.text(cv, held ? (seatView.BUTTONS.find((b) => b.m === held.m && b.dir === held.dir) || {}).name || '' : '',
+            x0 + 24, y0 + 62, 18, UI.C.accent, { bold: true });
         // memories
         const mx = x0 + listW + 20, mw = right - mx;
         UI.card(cv, mx, y0, mw, bottom - y0);

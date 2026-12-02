@@ -464,3 +464,5 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
 - The grey turn pill over the bar was most likely Bier Route's own cluster turn card: Route 0.8.0 keeps the reader's
   'bier' flag for 10 s, and Cockpit writes its marker file 0644 (another app's umask could have made it unreadable).
   If it still shows with Route 0.8.0, it is BMW's own CarPlay turn box (Bier Map's "Hide BMW's turn box").
+
+- Bier Comfort 0.5.2 (Nathan): the Move page shows the seat from the side (`seat_view.js`, our own drawing; IterioDev not used) with round hold-to-move arrow buttons next to each part (forward/back on the rail, seat up/down, tilt, backrest, headrest); the part lights up while it moves; buttons only for fitted motors.

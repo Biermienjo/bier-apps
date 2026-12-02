@@ -316,3 +316,6 @@ Test: `node test/cockpit/bier-cluster.test.js`.
 
 ### 0.15.2 / Bier Map 0.8.1
 - Cockpit writes `/dev/shm/bier-cockpit-map-host` every 2 s while Bier Cluster owns the map; Bier Map (`screen.js`, not the upstream controller, which a test keeps byte for byte) greys out its "show the map on" buttons and says so while the marker is under 6 s old. Not tried on the car.
+
+### Reader 0.5.5 / Route 0.7.6
+- Car, 2 Dec 2026: a full-screen turn card without a street name has its first row further right; the arrow stem crossed the icon area and was read as a leading "1" (120 m shown as 1120 m, arrow drawn straight). `turnAreas` now finds the icon in the row when it sticks out. Tested on a frame made from full-left, not on a real frame of that card (take one: see the command in `test/waze-eta-reader/frames.test.js`).

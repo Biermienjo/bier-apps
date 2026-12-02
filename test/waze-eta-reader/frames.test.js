@@ -46,4 +46,22 @@ for (const c of CASES) {
         console.log('FAIL ' + c.file + ': ' + e.message + '\n     eta ' + JSON.stringify(eta) + '\n     turn ' + JSON.stringify(turn));
     }
 }
+// 0.5.5: without a street name Waze moves the first row to the right (car, 2 Dec 2026: "120 m" was shown as "1120 m",
+// the arrow's stem read as a "1"). Made from full-left: the street name erased and the first row moved.
+const source = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'frames', 'full-left.rgb.gz')));
+for (const dx of [8, 16, 24, 36, 48]) {
+    const frame = Buffer.from(source);
+    for (let y = 45; y < 215; y++) for (let x = 195; x < 600; x++) frame.fill(0, (y * 1920 + x) * 4, (y * 1920 + x) * 4 + 3);
+    for (let y = 45; y < 145; y++) for (let x = 195; x < 470; x++) {
+        const at = (y * 1920 + x) * 4;
+        source.copy(frame, (y * 1920 + x + dx) * 4, at, at + 4);
+    }
+    try {
+        assert.deepStrictEqual(readTurn(frame, 1920, 720, templates, 'fullscreen'), { kind: 'left', distance: '30 m' });
+        console.log('ok   first row moved ' + dx + ' px');
+    } catch (e) {
+        failed++;
+        console.log('FAIL first row moved ' + dx + ' px: ' + e.message);
+    }
+}
 process.exit(failed ? 1 : 0);

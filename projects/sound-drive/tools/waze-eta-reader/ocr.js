@@ -433,6 +433,16 @@ function turnAreas(frame, width, height, layout) {
     if (layout === 'fullscreen') {
         const shift = cardShift(frame, width, height);
         if (shift) areas = areas.map(a => [a[0], a[1] + shift, a[2], a[3] + shift]);
+        // 0.5.5: without a street name Waze moves the first row to the right. An arrow that sticks out of its area
+        // gave its stem to the distance, read as a "1" in front ("120 m" became "1120 m"): find the icon in the row.
+        const row = [areas[0][0], areas[0][1], 360, areas[0][3]];
+        const found = line(frame, width, height, row, 187);
+        const icon = found.find(g => g.height >= height * 0.055 && g.aspect < 1.3);
+        if (icon && found.indexOf(icon) === 0) {
+            const x = (px) => row[0] + px * 1280 / width;
+            const left = x(icon.start) - 2, right = x(icon.end) + 1;
+            if (right > areas[0][2] + 1) areas = [[left, areas[0][1], right, areas[0][3]], [right + 1, areas[1][1], 360 + right - areas[0][2], areas[1][3]]];
+        }
     }
     return areas;
 }

@@ -337,5 +337,8 @@ Test: `node test/cockpit/bier-cluster.test.js`.
   plain uniforms. If the service refuses the layer (`refused` event, op `layer`), the 0.15.4 pixel rings come back.
   Shader size is small (well under bimmer-lab's known-safe token counts, no texture reads).
 - Map: `mapRect()` is now 14 px larger than the hole on every side (`HOLE.outset`); the background hides the overflow.
-- Not done: the speed number is still a small pixel layer (`bc_num`); cluster-render text layers (`font()`/`text()`,
-  as the old GPU speed digits use) would take it off the upload budget too, but their glyph atlas tops out at 128 px.
+- 0.15.6: the speed number is a cluster-render text layer too (`numberFont` draws the r8 glyph atlas with the same
+  Canvas font as `paintNumber`, 512 x 488 at 210 px; `setText` per change, `textStyle` red over the limit). The 128 px
+  cap was only `buildSpeedGlyphAtlas`'s own clamp (Cockpit's FullView digits): the service takes an atlas up to
+  2048 x 2048 and a line up to 2048 px. Refused (`refused` for its font or text ref): the pixel `bc_num` again.
+  Not tried on the car.

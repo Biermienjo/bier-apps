@@ -876,6 +876,7 @@ class OverlayRenderer {
     _hideBierCluster() {
         this._stopBcFrames();
         this._bcFxVisible(false);
+        this._bcTextVisible(false);
         Object.keys(bierCluster.LAYERS).forEach((k) => this._setVisible('bc_' + k, false));
     }
 
@@ -899,6 +900,33 @@ class OverlayRenderer {
         return this._bcFx;
     }
 
+    /** The speed number as a cluster-render text layer (0.15.6); null where the service has no text or refused it. */
+    _bcGpuNumber() {
+        const cr = this.cr;
+        if (!cr || !this.crTexts || this._bcTextRefused || typeof cr.font !== 'function' || typeof cr.text !== 'function' ||
+            typeof cr.setText !== 'function' || typeof cr.textStyle !== 'function') return null;
+        if (!this._bcText) {
+            const f = bierCluster.numberFont(Canvas), a = bierCluster.numberAnchor(), r = bierCluster.LAYERS.num;
+            const fontRef = cr.font({ target: 'panel', w: f.w, h: f.h, pixels: f.pixels, line: f.line, glyphs: f.glyphs });
+            const textRef = fontRef ? cr.text({ target: 'panel', klass: 'content', z: 12, x: r.x, y: a.baseline - f.baselineY,
+                w: r.w, h: f.line + 4, font: fontRef, max: 4, align: 'center', size: f.line, color: [1, 1, 1, 1], visible: true, text: '' }) : 0;
+            if (!textRef) {
+                if (fontRef && typeof cr.drop === 'function') cr.drop(fontRef);
+                this._bcTextRefused = true;
+                return null;
+            }
+            this._bcText = { fontRef, textRef, text: '', color: '', visible: true };
+        }
+        return this._bcText;
+    }
+
+    _bcTextVisible(vis) {
+        const g = this._bcText;
+        if (!g || g.visible === vis || !this.cr) return;
+        g.visible = vis;
+        this.cr.set(g.textRef, { visible: vis });
+    }
+
     _stopBcFrames() {
         if (this._bcTimer) clearInterval(this._bcTimer);
         this._bcTimer = null;
@@ -913,9 +941,17 @@ class OverlayRenderer {
         const pick = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
         const speed = pick(live.speedKmh, data.speed);
         const shown = speed === null ? null : Math.round(speed < 0.8 ? 0 : speed);
-        const num = this.layers.bc_num;
+        const over = typeof data.limit === 'number' && shown !== null && shown > data.limit;
+        const gtext = this._bcGpuNumber();
+        if (gtext) {
+            const txt = shown === null ? '--' : String(shown), col = (over ? bierCluster.COL.red : bierCluster.COL.text).slice(0, 3).map((v) => v / 255).concat([1]);
+            if (gtext.color !== col.join(' ')) { gtext.color = col.join(' '); this.cr.textStyle(gtext.textRef, { color: col }); }
+            if (gtext.text !== txt) { gtext.text = txt; this.cr.setText(gtext.textRef, txt); }
+            this._bcTextVisible(true);
+            this._setVisible('bc_num', false);
+        }
+        const num = gtext ? null : this.layers.bc_num;
         if (num) {
-            const over = typeof data.limit === 'number' && shown !== null && shown > data.limit;
             const key = shown + (over ? '!' : '');
             if (num._bcKey !== key || (this.cr && !num.prevBuf)) {
                 bierCluster.paintNumber(num.cv, shown, over);
@@ -1000,9 +1036,8 @@ class OverlayRenderer {
             rings.cv.clear([0, 0, 0, 0]);
         }
         this._bcData = data;
-        get('num');
+        if (!this._bcGpuNumber()) { get('num'); show('num', true); }
         this._bcFrame(now);
-        show('num', true);
         if (!this._bcTimer) {
             this._bcTimer = setInterval(() => {
                 try { this._bcFrame(Date.now()); } catch (e) { this._stopBcFrames(); this.log.warn('ring frame: ' + (e.message || e)); }
@@ -1223,6 +1258,11 @@ class OverlayRenderer {
         cr.on('refused', (op, ref, reason) => {
             const msg = op + ' ref=' + ref + ': ' + reason;
             if (this.refused.length < 16) this.refused.push(msg);
+            if (this._bcText && (ref === this._bcText.fontRef || ref === this._bcText.textRef)) {
+                // the GPU speed number was refused: back to its pixel layer (0.15.5's way)
+                this._bcTextRefused = true;
+                this._bcText = null;
+            }
             if (this._bcFx && ref === this._bcFx.ref && op === 'layer') {
                 // the GPU rings were refused: draw them as pixels again (0.15.4's way)
                 this._bcFxRefused = true;
@@ -3368,6 +3408,7 @@ class OverlayRenderer {
     close() {
         this._stopBcFrames();
         this._bcFx = null;
+        this._bcText = null;
         if (this.cr) {
             this.cr.close();
             this.cr = null;

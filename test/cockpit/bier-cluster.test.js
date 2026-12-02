@@ -189,6 +189,63 @@ const { Canvas } = require(path.join(KIT, 'canvas'));
     console.log('ok   GPU rings: shader matches the pixel ring, animated per reading, pixels when refused');
 }
 
+// 3c. the speed number as GPU text: the atlas laid out as the service does gives the pixel number; setText per change
+{
+    const f = bc.numberFont(Canvas), A = bc.numberAnchor(), N = bc.LAYERS.num;
+    assert.ok(f.w <= 2048 && f.h <= 2048 && f.w % 4 === 0, 'the atlas fits the service: ' + f.w + ' x ' + f.h);
+    const glyph = {};
+    f.glyphs.split(' ').forEach((g) => { const [cp, v] = g.split(':'); glyph[String.fromCharCode(+cp)] = v.split(',').map(Number); });
+    // lay "87" out in the number's layer: centred by advances, line top at baseline - baselineY
+    const out = new Uint8Array(N.w * N.h), str = '87';
+    const width = Array.from(str).reduce((a, ch) => a + glyph[ch][6], 0);
+    let pen = A.x - N.x - width / 2;
+    const lineTop = A.baseline - f.baselineY - N.y;
+    for (const ch of str) {
+        const [gx, gy, gw, gh, ox, oy, adv] = glyph[ch];
+        for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+            const px = Math.round(pen + ox + x), py = lineTop + oy + y;
+            if (px >= 0 && px < N.w && py >= 0 && py < N.h) out[py * N.w + px] = Math.max(out[py * N.w + px], f.pixels[(gy + y) * f.w + gx + x]);
+        }
+        pen += adv;
+    }
+    const cv = new Canvas(N.w, N.h);
+    bc.paintNumber(cv, 87, false);
+    let diff = 0, ink = 0;
+    for (let i = 0; i < N.w * N.h; i++) { const a = cv.d[i * 4 + 3]; if (a > 128) ink++; if (Math.abs(a - out[i]) > 128) diff++; }
+    assert.ok(ink > 2000 && diff < ink * 0.03, 'the GPU number lands where the pixel number is (' + diff + ' of ' + ink + ' px differ)');
+
+    const r = new OverlayRenderer({ log: { info() {}, warn() {}, error() {} }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bc-')) });
+    const sent = [], handlers = {};
+    let next = 1;
+    r.ClusterRenderCtor = function () {
+        return { on: (ev, fn) => { handlers[ev] = fn; }, connect() {}, host() {}, unhost() {}, drop() {}, set: (ref, o) => sent.push(['set', ref, o]),
+            image: () => next++, pixels() {}, effect: () => next++, uniform() {}, animate: () => 1,
+            font: (o) => { sent.push(['font', o]); return next++; }, text: (o) => { sent.push(['text', o]); return next++; },
+            setText: (ref, t) => sent.push(['setText', t]), textStyle: (ref, o) => sent.push(['style', o.color]) };
+    };
+    r.connect();
+    r.ready = true; r.crTexts = true; r.crHostMask = true; r.crHostLayers = true; r.targets = 'map:1088x440,panel:1920x720,hud:800x480';
+    r.slotStatus = { safe: true }; r.canUsePanel = () => true; r._readWazeStatus = () => false; r._readClusterRenderStatus = () => {};
+    let speed = 48;
+    r.bcLive = () => ({ speedKmh: speed });
+    r.readerLink.data = { limit: { kmh: 50, at: Date.now() } };
+    const paint = () => r._paintBierCluster({}, { speedKmh: speed, rpm: 0, hvKw: 5 }, 'metric', null, null, null, Date.now());
+    paint();
+    const text = sent.find((m) => m[0] === 'text');
+    assert.ok(sent.find((m) => m[0] === 'font') && text && text[1].size === f.line, 'a font and a text layer for the number');
+    assert.ok(!r.layers.bc_num, 'no pixel layer for the number then');
+    assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48']);
+    speed = 56; r._bcFrame(Date.now());
+    assert.deepStrictEqual(sent.filter((m) => m[0] === 'setText').map((m) => m[1]), ['48', '56'], 'a new speed: one setText');
+    const red = sent.filter((m) => m[0] === 'style').pop()[1];
+    assert.ok(red[0] === 1 && red[1] < 0.3, 'over the limit: red');
+    handlers.refused('text', text ? r._bcText.textRef : 0, 'no');
+    paint();
+    assert.ok(r.layers.bc_num, 'refused: the pixel number again');
+    r._stopBcFrames();
+    console.log('ok   GPU number: atlas matches the pixel number, one setText per change, red over the limit, pixels when refused');
+}
+
 // 4. the reader link: limit and alert come from the reader, old answers go
 {
     const { ReaderLink } = require(APP + '/reader_link');

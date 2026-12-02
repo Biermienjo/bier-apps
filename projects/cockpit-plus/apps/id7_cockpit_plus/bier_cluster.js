@@ -340,11 +340,61 @@ class RingMotion {
     }
 }
 
+/* ---- the speed number on the GPU (0.15.6) ----
+ * cluster-render draws text itself (a `font` from an r8 glyph atlas, a `text` layer whose string is set): a new speed
+ * is a few bytes, no pixels. Its limits are the service's, not 128 px: an atlas up to 2048 x 2048, a line up to 2048
+ * px. The atlas is drawn here with the same Canvas font as paintNumber, so both ways look the same. */
+const NUMBER = { size: 210, chars: '-0123456789', pad: 6 };
+
+/** The number's glyph atlas: { w, h, pixels (r8), line, baselineY, glyphs } for cr.font(). */
+function numberFont(Canvas) {
+    const { size, chars, pad } = NUMBER, opts = { font: 'bold', literal: true };
+    const probe = new Canvas(16, 16);
+    const adv = Array.from(chars, (ch) => Math.max(1, Math.round(probe.textWidth(ch, size, opts))));
+    // draw every glyph on one baseline to find how far up and down they reach
+    const base = Math.round(size * 1.1), tall = Math.round(size * 1.5);
+    const cellW = adv.map((a) => a + 2 * pad), stripW = cellW.reduce((a, b) => a + b, 0);
+    const strip = new Canvas(stripW, tall);
+    strip.clear([0, 0, 0, 0]);
+    let x = 0;
+    chars.split('').forEach((ch, i) => { strip.text(ch, x + pad, base, size, [255, 255, 255, 255], opts); x += cellW[i]; });
+    let top = tall, bottom = 0;
+    for (let y = 0; y < tall; y++) for (let xx = 0; xx < stripW; xx++) {
+        if (strip.d[(y * stripW + xx) * 4 + 3]) { if (y < top) top = y; if (y > bottom) bottom = y; }
+    }
+    top = Math.max(0, top - 2); bottom = Math.min(tall - 1, bottom + 2);
+    const line = bottom - top + 1;
+    // shelf-pack the cells into an atlas whose width is a power of two (rows 4-byte aligned for GL_R8)
+    let w = 256;
+    while (w < 2048 && w < Math.max(...cellW) + 4) w *= 2;
+    while (w < 2048 && Math.ceil(stripW / w) * (line + 2) > w) w *= 2;
+    const at = [];
+    let cx = 2, cy = 2;
+    cellW.forEach((cw) => { if (cx + cw + 2 > w) { cx = 2; cy += line + 2; } at.push([cx, cy]); cx += cw + 2; });
+    const h = (cy + line + 2 + 3) & ~3;
+    const pixels = Buffer.alloc(w * h);
+    let sx = 0;
+    const glyphs = chars.split('').map((ch, i) => {
+        const [ax, ay] = at[i];
+        for (let y = 0; y < line; y++) for (let xx = 0; xx < cellW[i]; xx++) {
+            pixels[(ay + y) * w + ax + xx] = strip.d[((top + y) * stripW + sx + xx) * 4 + 3];
+        }
+        sx += cellW[i];
+        return ch.charCodeAt(0) + ':' + [ax, ay, cellW[i], line, -pad, 0, adv[i]].join(',');
+    });
+    return { w, h, pixels, line, baselineY: base - top, glyphs: glyphs.join(' ') };
+}
+
+/** Where the number's baseline is on the panel, and its centre. */
+function numberAnchor() {
+    return { x: LAYERS.speed.x + RING.cx, baseline: LAYERS.speed.y + RING.cy + 76 };
+}
+
 /** The big speed number, in its own layer (it sits where paintSpeed leaves room). */
 function paintNumber(cv, speed, over) {
     cv.clear(COL.clear);
-    const x = LAYERS.speed.x + RING.cx - LAYERS.num.x, y = LAYERS.speed.y + RING.cy + 76 - LAYERS.num.y;
-    cv.text(speed === null ? '--' : String(speed), x, y, 210, over ? COL.red : COL.text, { font: 'bold', align: 'center', literal: true });
+    const a = numberAnchor(), x = a.x - LAYERS.num.x, y = a.baseline - LAYERS.num.y;
+    cv.text(speed === null ? '--' : String(speed), x, y, NUMBER.size, over ? COL.red : COL.text, { font: 'bold', align: 'center', literal: true });
 }
 
 /** The words under the speed, the RPM or Power words and the limit sign (the rings are their own layer, see RingPainter). */
@@ -522,4 +572,4 @@ function paintTemps(cv, temps, units) {
     return true;
 }
 
-module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, ringUniforms, RingAnimator, RING_FS, RingPainter, RingMotion, paintNumber, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };
+module.exports = { KEEP_Y, HOLE, RING, LAYERS, COL, layout, mapRect, punch, paintBackground, ringTargets, ringUniforms, RingAnimator, RING_FS, RingPainter, RingMotion, NUMBER, numberFont, numberAnchor, paintNumber, paintSpeed, paintRight, paintTurn, paintAlert, paintTemps };

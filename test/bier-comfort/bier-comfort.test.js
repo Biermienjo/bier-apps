@@ -1,5 +1,5 @@
 'use strict';
-// Bier Comfort (0.5.8, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
+// Bier Comfort (0.5.9, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
 // From the repo root: node test/bier-comfort/bier-comfort.test.js
 const assert = require('assert');
 const path = require('path');
@@ -535,6 +535,47 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.strictEqual(c.snapshot().exit.state, 'idle', 'a single tap after a silent DSC brings it forward: ' + JSON.stringify(c.snapshot().exit));
         assert.ok(Math.abs(w.pos[0] - home) <= 15, 'home: ' + Math.round(w.pos[0] - home));
         assert.ok(logs.some((m) => /easy exit: brake pressed/.test(m)) && logs.some((m) => /easy exit: going back/.test(m)), 'the log tells the story');
+    }
+    {
+        // 0.5.9, Nathan: "sometimes it gets stuck, sometimes it goes on too long". A seat timed as the car's (each answer
+        // ~0.4 s, a look up to ~1.9 s)
+        const w = world({ rate: 23, latency: 400, runOn: 150 });
+        const vals = { auto: false, easyExit: false };
+        const c = createComfort({ settings: { get: (k) => vals[k], set() {} }, log: quiet,
+            replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => w.diag, marker: { load: () => false, save() {} }, memory: { load: () => ({}), save() {} }, now: w.now, sleep: w.sleep });
+        c.observeCondition(5);
+        const starts = () => w.sent.filter((x) => x[1] === 0x2E && x[2] === 0xD7 && x[3] === 0x08 && x[5] !== 0).length;
+        const until = async (cond, max) => { const t0 = w.t; while (!cond() && w.t - t0 < max) await new Promise((r) => setImmediate(r)); };
+        // first hold: the module is checked, then it moves; let go after ~1 s of moving: the STOP goes out at once
+        let p = c.hold('driver', 0, PLUS);
+        await until(() => w.run !== null, 20000);
+        const startedAt = w.t;
+        await until(() => w.t - startedAt >= 1000, 5000);
+        const letGo = w.t, posAtLetGo = w.pos[0];
+        c.release('driver');
+        await until(() => w.run === null, 5000);
+        assert.ok(w.t - letGo <= 900, 'the motor stops within 0.9 s of letting go: ' + (w.t - letGo) + ' ms');
+        assert.strictEqual(await p, 'released');
+        assert.ok(w.pos[0] - posAtLetGo <= 23 * 1.1, 'ran on at most ~1 s worth: ' + Math.round(w.pos[0] - posAtLetGo));
+        // 30 s later: no new check of both seats first, it moves at once
+        await w.sleep(30000);
+        const n0 = w.sent.length;
+        p = c.hold('driver', 0, MINUS);
+        await until(() => w.run !== null, 20000);
+        const reads = w.sent.slice(n0).filter((x) => x[1] === 0x22 && x[0] === 0x6E).length;
+        assert.strictEqual(reads, 0, 'the passenger seat is not asked before the driver\'s seat moves');
+        c.release('driver'); await p;
+        // a finger lifted before the move began (while the module is checked): it never starts
+        const fresh = world({ rate: 23, latency: 400, runOn: 150 });
+        const c2 = createComfort({ settings: { get: (k) => vals[k], set() {} }, log: quiet,
+            replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+            makeDiag: async () => fresh.diag, marker: { load: () => false, save() {} }, memory: { load: () => ({}), save() {} }, now: fresh.now, sleep: fresh.sleep });
+        c2.observeCondition(5);
+        const p2 = c2.hold('driver', 0, PLUS);
+        c2.release('driver');
+        assert.strictEqual(await p2, 'released');
+        assert.strictEqual(fresh.sent.filter((x) => x[1] === 0x2E && x[5] !== 0).length, 0, 'let go before it began: it never moves');
     }
     console.log('ok   comfort: cold-start heating as Bier Heat\'s rule, memories saved and recalled');
 })().catch((e) => { console.error(e); process.exit(1); });

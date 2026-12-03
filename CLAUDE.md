@@ -569,3 +569,8 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   Waze readings (`countdown.js`, a copy of Cockpit's, ours, MIT here) and holds the last limit 20 s, on the cluster and
   the HUD alike (so they show the same). A new drive (not READY) drops what was held. With Bier Cluster on, Route still
   takes Cockpit's `/dev/shm/bier-cluster-now.json`. Test: `node test/waze-eta-reader/limit-app.test.js`.
+- 0.5.9 (Nathan: moving the seat sometimes gets stuck, sometimes goes on too long). From the car's look time (0.8-1.9 s):
+  a release only stopped the motor at the next look (up to 2 s late); every hold first checked both seat modules again
+  when the last check was over 20 s old (5-10 s of nothing), and a finger lifted in that time was missed, so the seat
+  then ran the full 10 s; 2.5 s without an answer / 1.5 s to see the motor run stopped good moves. Now: STOP at once on
+  release, only an unknown seat is checked (that seat only), a release before the move began cancels it, 6 s / 3 s.

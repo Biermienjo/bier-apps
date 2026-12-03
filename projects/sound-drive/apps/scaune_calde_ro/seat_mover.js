@@ -24,7 +24,8 @@ const MOTORS = [
 ];
 const PLUS = 1, MINUS = 2, STOP = 0, POWER = 100;
 const POLL_MS = 60;
-const HOLD_MAX_MS = 10000, RUN_MAX_MS = 60000, SILENT_MS = 2500, START_MS = 1500;
+// 0.5.9: on the car a look takes 0.8-1.9 s, so 2.5 s without an answer and 1.5 s to see the motor run stopped good moves
+const HOLD_MAX_MS = 10000, RUN_MAX_MS = 60000, SILENT_MS = 6000, START_MS = 3000;
 const EDGE = 3;                 // keep this many counts inside the learned end stops
 const CLOSE = 8;                // a target this close is reached
 const NEAR = 0x8000, SPAN = 6000;      // counters and end stops must lie within NEAR +- SPAN
@@ -88,12 +89,21 @@ class SeatMover {
     hold(m, dir) {
         if (dir !== PLUS && dir !== MINUS) return Promise.resolve('bad direction');
         if (this.run) return Promise.resolve('busy');
-        const run = this.run = { kind: 'hold', held: true, cancel: '' };
+        const run = this.run = { kind: 'hold', held: true, cancel: '', m };
         return this._drive(m, dir, HOLD_MAX_MS, null, () => (run.held ? '' : 'released'))
             .then((r) => { this.run = null; this.lastStop = r.why; return r.why; });
     }
 
-    release() { if (this.run && this.run.kind === 'hold') this.run.held = false; }
+    /**
+     * 0.5.9: STOP goes out at once (past the reads in line), not at the next look: a look takes up to 2 s on the car, and
+     * the seat ran on that long after the finger came off. The run still ends (and stops it again) at its next look.
+     */
+    release() {
+        const run = this.run;
+        if (!run || run.kind !== 'hold' || !run.held) return;
+        run.held = false;
+        this._stopMotor(run.m).catch(() => {});
+    }
 
     /**
      * To a stored position: targets { motor: counter } (only usable motors), one motor after another. Resolves with

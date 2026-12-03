@@ -55,7 +55,7 @@ function createComfort(o) {
     let cold = null, coldResult = 'waiting for a cold start';
     const answers = {};
     let link = null, linking = null, linkError = '';
-    const movers = {}, probeAt = {};
+    const movers = {}, probeAt = {}, holds = {};
     let heat = null, exit = null;
     let memory = {};
     try { memory = o.memory.load() || {}; } catch (e) { memory = {}; }
@@ -210,16 +210,23 @@ function createComfort(o) {
         needsSpeed() { return DRIVING.indexOf(condition) >= 0 && now() - speedAt >= 1000; },
         standstill, probe, ensure,
 
-        /** Hold to move one motor; resolves with why it stopped. */
+        /**
+         * Hold to move one motor; resolves with why it stopped. 0.5.9: the seat module is checked only when it is not
+         * known yet (and only that seat): before, both seats were checked again after 20 s, which on the car's slow
+         * answers held the move up 5-10 s; and a finger lifted in that time was missed, so the seat then ran 10 s.
+         */
         async hold(side, m, dir) {
-            if (!await probe(false)) return 'no diagnostic link';
+            const token = holds[side] = { released: false };
+            if (!await ensure()) return 'no diagnostic link';
             const mv = movers[side];
+            if (!mv.info.ok && !mv.busy()) { probeAt[side] = now(); await mv.probe(); }
+            if (token.released) return 'released';
             if (!mv.info.ok) return mv.info.reason;
             if (!mv.usable(m)) return 'that motor cannot be moved';
             if (exit && exit.state !== 'idle' && side === 'driver') return 'easy exit is busy';
             return mv.hold(m, dir);
         },
-        release(side) { if (movers[side]) movers[side].release(); },
+        release(side) { if (holds[side]) holds[side].released = true; if (movers[side]) movers[side].release(); },
         stopAll(why) { SIDES.forEach((side) => movers[side] && movers[side].stop(why || 'stopped')); },
 
         async saveSlot(side, slot) {

@@ -728,6 +728,7 @@ class OverlayRenderer {
         this.crStatusPath = o.crStatusPath || process.env.CLUSTER_RENDER_STATUS_PATH || DEFAULT_CR_STATUS;
         this.wazeStatusPath = o.wazeStatusPath || process.env.WAZE_STATUS_PATH || DEFAULT_WAZE_STATUS;
         this.bcSharePath = o.bcSharePath || '/dev/shm/bier-cluster-now.json';      // 0.16.8: read by Bier Route
+        this.mapHostMarkerPath = o.mapHostMarkerPath || '/dev/shm/bier-cockpit-map-host';
         this.ClusterRenderCtor = o.ClusterRender || ClusterRender;
         this.layoutStore = new LayoutStore(o.layoutPath);
         this.isBench = Boolean(o.allowPanel || process.env.COCKPIT_PLUS_BENCH === '1' || process.env.CLUSTER_METRICS_BENCH === '1');
@@ -836,14 +837,14 @@ class OverlayRenderer {
 
     /* Tells Bier Map (another app) that Bier Cluster owns the map, so it can grey out its own
      * "show the map on" buttons. A marker file in /dev/shm, refreshed every 2 s while it holds. */
-    _markMapHost(on, now) {
-        const file = '/dev/shm/bier-cockpit-map-host';
+    _markMapHost(on, now, mode) {
+        const file = this.mapHostMarkerPath;
         try {
             if (on) {
-                if (this._mapHostMarkedAt && now - this._mapHostMarkedAt < 2000) return;
-                this._mapHostMarkedAt = now;
+                if (this._mapHostMarkedAt && now - this._mapHostMarkedAt < 2000 && this._mapHostMode === mode) return;
+                this._mapHostMarkedAt = now; this._mapHostMode = mode;
                 // readable by the other apps (Bier Route, Bier Map) whatever this app's umask (0.16.3)
-                fs.writeFileSync(file, JSON.stringify({ mode: 'bier_cluster', at: Date.now() }), { mode: 0o644 });
+                fs.writeFileSync(file, JSON.stringify({ mode: mode || 'bier_cluster', at: Date.now() }), { mode: 0o644 });
                 try { fs.chmodSync(file, 0o644); } catch (e) { /* ours or not there */ }
             } else if (this._mapHostMarkedAt) {
                 this._mapHostMarkedAt = 0;
@@ -1676,13 +1677,19 @@ class OverlayRenderer {
 
         this._readClusterRenderStatus(now);
         // 0.14.7: cluster-render's three mask shapes, picked in the car: 1 FullView, 2 Center (with the pocket for BMW's speed), 3 standby contour
-        this.mapBier = s.mapHostMode === 'bier_cluster';
+        // 0.17.0: Nathan gave up on Bier Cluster; the same choice (value 'bier_cluster', kept so his saved setting needs no
+        // change) is now the style "Bier Waze": the small Waze map as Center Small Map, BMW's own speed and cruise in view
+        // (no Cockpit speed, turn card or arrival pill), and Bier Route puts the arrival, turn, limit and alerts on the
+        // cluster by itself (told by the marker file, mode 'bier_waze'). Bier Cluster's code stays, unused.
+        const bierWaze = s.mapHostMode === 'bier_cluster';
+        this.mapBier = false;
+        this.bierWaze = bierWaze;
         this.mapMaskShape = [1, 2, 3].includes(Number(s.mapMaskShape)) ? Number(s.mapMaskShape) : 1;
         this.mapExtendLeft = Number(s.mapExtendLeft);
         if (!Number.isFinite(this.mapExtendLeft)) this.mapExtendLeft = 70;
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
-            : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
+            : ((bierWaze || s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
         const isPureNativeMode = rawMapMode === 'native';
         const isCenterPanelMode = rawMapMode === 'center_panel';
         const isNativeMapMode = isPureNativeMode || isCenterPanelMode;
@@ -1712,7 +1719,7 @@ class OverlayRenderer {
         if (panelAllowed) this._bootMark('panel allowed');
         const wantHostMode = (panelAllowed && !isOuterOnlyMode) ? rawMapMode : 'native';
         this._syncMapHost(wantHostMode, s.mapBezelFeather || 'standard', false, panelAllowed && !isOuterOnlyMode, s.mapBezelFeatherCustomPx);
-        this._markMapHost(this.mapBier && panelAllowed && wantHostMode === rawMapMode, now);
+        this._markMapHost((this.mapBier || bierWaze) && panelAllowed && wantHostMode === rawMapMode, now, this.mapBier ? 'bier_cluster' : 'bier_waze');
 
         let hudYieldedToNav = false;
         let hudYieldReason = '';
@@ -1761,12 +1768,12 @@ class OverlayRenderer {
         const cabinTempEnabled = !safeMinimal && s.cabinTempDisplay !== false;
         const speedMode = s.clusterSpeedOverlay;
         const autoSpeedEligible = this.hostModeActive === 'fullview_dials';
-        const speedSettingOn = isPureNativeMode ? false
+        const speedSettingOn = (isPureNativeMode || bierWaze) ? false
             : ((speedMode === false || speedMode === 'off') ? false
                 : ((speedMode === true || speedMode === 'on') ? true : autoSpeedEligible));
         const clusterSpeedEnabled = speedSettingOn && layoutState.widgets.speed.enabled !== false;
-        const clusterTurnCardEnabled = s.clusterTurnCard !== false && layoutState.widgets.guidance_turn_card.enabled !== false;
-        const clusterEtaEnabled = s.clusterEtaPill !== false && layoutState.widgets.eta_pill.enabled !== false;
+        const clusterTurnCardEnabled = !bierWaze && s.clusterTurnCard !== false && layoutState.widgets.guidance_turn_card.enabled !== false;
+        const clusterEtaEnabled = !bierWaze && s.clusterEtaPill !== false && layoutState.widgets.eta_pill.enabled !== false;
         const speedScale = scaleFactorOf(s.speedScale);
         const speedFontStyle = (s.speedFontStyle === 'sport_bold' || s.speedFontStyle === 'oem') ? s.speedFontStyle : 'sport_italic';
         const turnCardScale = scaleFactorOf(s.turnCardScale);

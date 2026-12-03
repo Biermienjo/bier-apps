@@ -578,3 +578,13 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   and turn): the cluster's limit card is now the sign alone, large, on nothing (`drawSign`), and no card without a
   limit; new setting `limitClusterSpeed` (default off) brings the old card with his speed back (button on the limit
   card's page). Bier Cockpit's own speed on the cluster: its setting "Digital speed overlay" = Off (his choice to set).
+
+### The style "Bier Waze" (Bier Cockpit 0.17.0, Bier Route 0.8.5; not tried on the car)
+- Nathan: one style, the normal small Waze view as before with arrival, turn and limit, no settings to fiddle with.
+  The `mapHostMode` value `bier_cluster` (his saved choice; kept so nothing needs changing) now means "Bier Waze":
+  Center Small Map (waze-on-cluster's map in BMW's own window, `hostModeActive` native), no Cockpit speed overlay, turn
+  card or arrival pill (BMW's own speed and cruise show), his other widgets as set. Bier Cluster's code stays, unused
+  (`mapBier` is always false now). The marker file says `mode: 'bier_waze'`; Bier Route then shows its cluster cards
+  (arrival, turn counted down, limit sign, alerts) whatever their switches say (`partOn`), at his saved places and
+  sizes (defaults made for Center Small Map), and checks the marker every 3 s. HUD cards keep their own switches.
+  Tests: `node test/cockpit/bier-waze.test.js`, `node test/waze-eta-reader/limit-app.test.js`.

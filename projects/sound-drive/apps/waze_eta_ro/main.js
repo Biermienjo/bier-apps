@@ -296,21 +296,31 @@ function background({ app, settings, signals, log }) {
      * by the reader's 'bier' flag, and by the marker file Bier Cockpit refreshes every 2 s while Bier Cluster owns the map
      * (the flag alone lapsed when Bier Cockpit's requests were slow, and Route's grey arrival pill showed up over the music).
      */
-    let bierMarkAt = 0, bierMark = false, bierFlagAt = 0;
-    const bierCluster = () => {
+    let bierMarkAt = 0, bierMark = '', bierFlagAt = 0;
+    /** Bier Cockpit's marker: 'bier_cluster', 'bier_waze' (0.8.5) or '' (none, or over 6 s old). Read at most every second. */
+    const cockpitStyle = () => {
         const t = Date.now();
-        // 0.8.0: the reader's flag counts for 10 s after it was last seen (one slow request no longer lets the cards back)
-        if (data.bier === true) bierFlagAt = t;
-        if (t - bierFlagAt < 10000) return true;
         if (t - bierMarkAt >= 1000) {
             bierMarkAt = t;
             try {
                 const m = JSON.parse(require('fs').readFileSync('/dev/shm/bier-cockpit-map-host', 'utf8'));
-                bierMark = !!m && m.mode === 'bier_cluster' && t - Number(m.at) < 6000;
-            } catch (e) { bierMark = false; }
+                bierMark = m && t - Number(m.at) < 6000 && (m.mode === 'bier_cluster' || m.mode === 'bier_waze') ? m.mode : '';
+            } catch (e) { bierMark = ''; }
         }
         return bierMark;
     };
+    const bierCluster = () => {
+        // 0.8.0: the reader's flag counts for 10 s after it was last seen (one slow request no longer lets the cards back)
+        if (data.bier === true) bierFlagAt = Date.now();
+        if (Date.now() - bierFlagAt < 10000) return true;
+        return cockpitStyle() === 'bier_cluster';
+    };
+    /*
+     * 0.8.5: Bier Cockpit's style "Bier Waze" (Waze's small map in BMW's window, BMW's own dials): Bier Route then puts
+     * the arrival, the turn, the limit and the alerts on the cluster by itself, whatever their switches say (Nathan:
+     * one style, no settings to fiddle with). Their places and sizes stay his. The HUD keeps its own switches.
+     */
+    const partOn = (part) => !!settings.get(part.enabled) || (part.target === 'panel' && cockpitStyle() === 'bier_waze');
     /*
      * 0.8.2: with Bier Cluster on, the HUD shows what the cluster shows (Nathan: HUD and cluster did not run together; the
      * HUD had the raw readings, the cluster counts the distance down with the car's speed and holds the limit 20 s).
@@ -326,10 +336,10 @@ function background({ app, settings, signals, log }) {
         }
         return share && typeof share.at === 'number' && t - share.at >= -1000 && t - share.at < 1500 ? share : null;
     };
-    const want = () => ready && PARTS.some(part => settings.get(part.enabled));
-    const wantNavigation = () => ready && PARTS.some(part => !part.limit && !part.alert && settings.get(part.enabled));
-    const wantLimit = () => ready && PARTS.some(part => part.limit && settings.get(part.enabled));
-    const wantAlert = () => ready && PARTS.some(part => part.alert && settings.get(part.enabled));
+    const want = () => ready && PARTS.some(part => partOn(part));
+    const wantNavigation = () => ready && PARTS.some(part => !part.limit && !part.alert && partOn(part));
+    const wantLimit = () => ready && PARTS.some(part => part.limit && partOn(part));
+    const wantAlert = () => ready && PARTS.some(part => part.alert && partOn(part));
     const polling = () => want() || (ready && !!settings.get('collect'));
     const drop = (part) => {
         const layer = layers.get(part);
@@ -367,7 +377,7 @@ function background({ app, settings, signals, log }) {
         const sample = preview.current();
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
-            let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && !(bierCluster() && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
+            let value = sample && sample.part === part ? sample.value : partOn(part) && !(bierCluster() && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
             if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
             // 0.8.4: on the cluster only the sign unless "your speed beside it" is on; no limit then means no card
             if (value && part.limit && part.target === 'panel' && settings.get('limitClusterSpeed') !== true) {
@@ -416,7 +426,7 @@ function background({ app, settings, signals, log }) {
         const reading = want();
         try {
             const navigation = wantNavigation(), limit = wantLimit();
-            const maneuvers = PARTS.some(part => part.turn && settings.get(part.enabled));
+            const maneuvers = PARTS.some(part => part.turn && partOn(part));
             if (navigation || leased) data = await request(navigation ? (maneuvers ? 'start' : 'eta') : 'stop');
             leased = navigation;
             // its own lease in the reader (it runs out by itself); the answer carries the ETA and turn too
@@ -436,6 +446,8 @@ function background({ app, settings, signals, log }) {
         if (!polling() && timer !== null) { clearInterval(timer); timer = null; }
     }
     function tick() { pollWhileEnabled(); draw(); refresh(); collect(); }
+    // 0.8.5: Bier Cockpit's style can appear after Route started (or go): looked at every 3 s, so the cards follow it
+    const styleWatch = setInterval(() => { if (!stopped && ready) pollWhileEnabled(); }, 3000);
     const condition = watchRetry(signals, 'de.bmw.infrastructure.VehicleCondition', '1', {
         VehicleCondition: (v) => {
             const was = ready;
@@ -448,7 +460,7 @@ function background({ app, settings, signals, log }) {
             if (was && !ready && settings.get('collect')) settings.set('collect', false);
             tick();
         },
-    }, log, { pollMs: 10000, poll: () => PARTS.some(part => settings.get(part.enabled)) || !!settings.get('collect') });
+    }, log, { pollMs: 10000, poll: () => PARTS.some(part => partOn(part)) || !!settings.get('collect') });
     const speedWatch = watchRetry(signals, 'de.bmw.infotainment.vehicle.Vehicle2', '1', {
         statusCarSpeed2: (v) => {
             const kmh = speedCard.speedKmh(v);
@@ -461,7 +473,7 @@ function background({ app, settings, signals, log }) {
     app.on('shutdown', () => {
         stopped = true;
         if (collecting) request('cstop').catch(() => {});
-        clearInterval(timer); preview.stop(); close();
+        clearInterval(timer); clearInterval(styleWatch); preview.stop(); close();
         if (!pending && leased) request('stop').catch(() => {});
         condition.stop(); speedWatch.stop();
     });

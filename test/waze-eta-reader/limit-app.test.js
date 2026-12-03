@@ -155,6 +155,24 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     await wait(6200);
     assert.strictEqual(bg.snapshot().shown.limit, 70, 'the limit is held past the reader\'s own 5.5 s');
     console.log('ok   without Bier Cluster: the turn counted down with the car\'s speed, the limit held');
+    // 0.8.5: Bier Cockpit's style "Bier Waze": the cluster's arrival, turn, limit and alert cards come by themselves
+    Object.keys(values).forEach((k) => { if (/^(cluster|turnCluster|limitCluster|alertCluster|hud|turnHud|limitHud|alertHud)$/.test(k)) values[k] = false; });
+    settings.set('hud', false);
+    await wait(400);
+    assert.strictEqual(Object.keys(layers).length, 0, 'every switch off: no card');
+    const realRead2 = fs.readFileSync;
+    fs.readFileSync = function (file) {
+        if (file === '/dev/shm/bier-cockpit-map-host') return JSON.stringify({ mode: 'bier_waze', at: Date.now() });
+        return realRead2.apply(this, arguments);
+    };
+    answer = { code: 'live', eta: { arrival: '12:30', duration: '8 min', distance: '5 km', at: Date.now() },
+        turn: { kind: 'left', distance: '300 m', at: Date.now(), seen: Date.now() }, limit: { kmh: 70, at: Date.now() } };
+    FakeRenderer.prototype.targets = 'map:1088x480,panel:1920x720,hud:800x480';   // a cluster with the whole panel
+    await wait(3600);
+    const targets = Object.keys(layers).map((k) => layers[k].target);
+    assert.ok(targets.length >= 3 && targets.every((t) => t === 'panel'), 'arrival, turn and limit on the cluster, none on the HUD: ' + JSON.stringify(targets));
+    fs.readFileSync = realRead2;
+    console.log('ok   the Bier Waze style: arrival, turn and limit on the cluster with every switch off');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

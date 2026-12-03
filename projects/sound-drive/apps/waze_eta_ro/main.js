@@ -22,7 +22,10 @@ const TEXTURE_SCALE = 3, GLASS_SCALE = 4;
 const CARD_FILL = [52, 52, 52, 232];
 const ETA_CARD = { margin: 7, top: 9, faceHeight: 34, radius: 11, shadowX: 1, shadowY: -1, spread: 6, shadowAlpha: 62 };
 const TURN_CARD = { margin: 12, top: 11, faceHeight: 38, radius: 13, shadowX: 3, shadowY: -2, spread: 9, shadowAlpha: 52 };
-const SIZE = [70, 80, 90, 100, 110, 120, 130, 145, 160, 180, 200];   // the HUD's slider stops at 130 %, the cluster's goes on
+const SIZE = [70, 80, 90, 100, 110, 120, 130, 145, 160, 180, 200];
+// 0.8.6: with Bier Cockpit's style Bier Waze the cluster's limit sign is small, top left in Waze's window (Nathan: it
+// stood over BMW's speed). Panel px; the card's 100 x 150 shape, so the sign is about 59 px across.
+const BIER_WAZE_LIMIT = { x: 608, y: 134, w: 64, h: 96 };   // the HUD's slider stops at 130 %, the cluster's goes on
 const HUD = { x: 0, y: 0, w: 800, h: 480 };
 const PARTS = [
     { row: 'WE', enabled: 'hud', keys: ['x', 'y', 'size'], base: [220, 270], target: 'hud', w: 230, h: 46 },
@@ -396,7 +399,8 @@ function background({ app, settings, signals, log }) {
         for (const part of PARTS) {
             const { target } = part;
             const wanted = values.has(part) && (target !== 'panel' || hasPanel(client));
-            const rect = wanted && placement(settings, part);
+            const rect = wanted && (part.limit && target === 'panel' && cockpitStyle() === 'bier_waze' && settings.get('limitClusterSpeed') !== true
+                ? BIER_WAZE_LIMIT : placement(settings, part));
             let layer = layers.get(part);
             if (!rect) { drop(part); layer = null; }
             if (!rect) continue;

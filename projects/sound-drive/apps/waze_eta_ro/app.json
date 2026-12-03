@@ -2,7 +2,7 @@
   "id": "waze_eta_ro",
   "title": "Bier Route",
   "description": "Waze arrival time and maneuvers on the HUD and cluster.",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",

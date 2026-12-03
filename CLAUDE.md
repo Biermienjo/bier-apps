@@ -602,3 +602,14 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   Slide left; Headrest, Backrest right), only for fitted motors; the held part's name at the top centre. The build copies
   only `.js` (and packs folders as JSON), which is why the pictures are a `.js` file. Preview: `node
   test/bier-comfort/screen.test.js <folder>` writes the pages as PNG.
+
+### Only Waze, arrival, turn and limit (Bier Cockpit 0.17.1, Bier Route 0.8.6; not tried on the car)
+- Nathan: no Cockpit readouts any more, BMW's own music player on the cluster, from us only Waze, arrival, turn and
+  limit; the limit sign stood over BMW's speed. Bier Waze (the saved `mapHostMode` `bier_cluster`) is now Pure Stock
+  (`rawMapMode` native: the panel is released, BMW's right card with its music player shows, no Cockpit layer on the
+  panel; Center Small Map had below_speed, speed, brake_rail, corners and right_widget there). The marker
+  (`bier_waze`) is written whenever the cluster is wanted, no longer only with the panel. Route puts the limit sign at a
+  fixed small place top left in Waze's window (`BIER_WAZE_LIMIT`, panel 608,134 64 x 96: a ~59 px sign; estimated from
+  photos, move it if it lands on the window's edge); his saved limit place is kept for the other styles.
+- Bier View's turn-signal camera (Nathan: bad 9 times out of 10, wants it gone): no code change; he removes Bier View
+  and Bier View Camera in the MGU Store (or switches its camera off in Bier View).

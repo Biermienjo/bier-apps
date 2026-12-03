@@ -1687,9 +1687,11 @@ class OverlayRenderer {
         this.mapMaskShape = [1, 2, 3].includes(Number(s.mapMaskShape)) ? Number(s.mapMaskShape) : 1;
         this.mapExtendLeft = Number(s.mapExtendLeft);
         if (!Number.isFinite(this.mapExtendLeft)) this.mapExtendLeft = 70;
-        const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
+        // 0.17.1: Bier Waze is Pure Stock: the panel is released, so BMW's own right card (its music player) shows and
+        // Cockpit draws no readouts there (Nathan: only Waze, arrival, turn and limit; those are Bier Route's)
+        const rawMapMode = (bierWaze || s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
-            : ((bierWaze || s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
+            : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
         const isPureNativeMode = rawMapMode === 'native';
         const isCenterPanelMode = rawMapMode === 'center_panel';
         const isNativeMapMode = isPureNativeMode || isCenterPanelMode;
@@ -1719,7 +1721,8 @@ class OverlayRenderer {
         if (panelAllowed) this._bootMark('panel allowed');
         const wantHostMode = (panelAllowed && !isOuterOnlyMode) ? rawMapMode : 'native';
         this._syncMapHost(wantHostMode, s.mapBezelFeather || 'standard', false, panelAllowed && !isOuterOnlyMode, s.mapBezelFeatherCustomPx);
-        this._markMapHost((this.mapBier || bierWaze) && panelAllowed && wantHostMode === rawMapMode, now, this.mapBier ? 'bier_cluster' : 'bier_waze');
+        // the marker tells Bier Route the style; Bier Waze releases the panel, so it does not wait for one
+        this._markMapHost((this.mapBier && panelAllowed && wantHostMode === rawMapMode) || (bierWaze && wantCluster), now, this.mapBier ? 'bier_cluster' : 'bier_waze');
 
         let hudYieldedToNav = false;
         let hudYieldReason = '';

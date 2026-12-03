@@ -43,6 +43,9 @@ assert.ok(!calls.some((c) => c[0] === 'host'), 'nothing hosted');
 assert.ok(!Object.keys(r.layers).some((k) => /^bc_/.test(k)), 'no Bier Cluster layers: ' + Object.keys(r.layers).filter((k) => /^bc_/.test(k)));
 const visible = (n) => r.layers[n] && r.layers[n].visible;
 assert.ok(!visible('speed') && !visible('speed_overlay'), 'no Cockpit speed even with "Always show"');
+// 0.17.1: the panel is released (Pure Stock): BMW's own right card with its music player shows, no Cockpit readouts
+const onPanel = Object.keys(r.layers).filter((k) => r.layers[k] && r.layers[k].visible && r.layers[k].target === 'panel');
+assert.deepStrictEqual(onPanel, [], 'no Cockpit readout on the cluster: ' + onPanel);
 const marker = JSON.parse(fs.readFileSync(path.join(dir, 'marker'), 'utf8'));
 assert.strictEqual(marker.mode, 'bier_waze', 'Bier Route is told the style');
 assert.ok(spec.settings.find((s) => s.key === 'mapHostMode').options.some((o) => o[0] === 'bier_cluster' && /Bier Waze/.test(o[1])),

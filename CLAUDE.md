@@ -588,3 +588,17 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   (arrival, turn counted down, limit sign, alerts) whatever their switches say (`partOn`), at his saved places and
   sizes (defaults made for Center Small Map), and checks the marker every 3 s. HUD cards keep their own switches.
   Tests: `node test/cockpit/bier-waze.test.js`, `node test/waze-eta-reader/limit-app.test.js`.
+
+### Bier Comfort 0.6.0: the seat as a picture (not tried on the car)
+- Nathan rejected the flat polygon side view (0.5.2), an SVG side view with arrows, a frontal shaded illustration and
+  a card grid without a seat ("teken nu iets mooi zelf"). Now: a configurator-style side view of a sport seat (our own
+  drawing, no BMW artwork): separate headrest on posts, shoulder wing, lumbar curve, cushion with thigh support, trim and
+  rails, soft spotlight behind; the part that moves glows blue (slide / height: the whole seat, tilt: cushion, backrest:
+  backrest and headrest, headrest). Source `projects/sound-drive/art/bier-comfort-seat/seat.html`;
+  `make_seat_art.py` renders the five states with headless Chrome at 1.25x into `apps/scaune_calde_ro/seat_art.js`
+  (PNG in base64, ~370 KB of pictures). `seat_view.js` decodes the PNG, resamples it to the screen's scale
+  (`cv.textScale`) and registers it with `record.setImage` (ids 7301-7305), drawn opaque with the card colour baked in;
+  it covers x 160-680 of the 760 x 266 box so the card's round corners stay. Buttons in two named groups (Tilt, Height,
+  Slide left; Headrest, Backrest right), only for fitted motors; the held part's name at the top centre. The build copies
+  only `.js` (and packs folders as JSON), which is why the pictures are a `.js` file. Preview: `node
+  test/bier-comfort/screen.test.js <folder>` writes the pages as PNG.

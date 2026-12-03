@@ -1,0 +1,119 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Bier Comfort's seat, our own drawing (no BMW artwork): a sport seat seen from the side, facing left. Coordinates are the
+     Move page's 760 x 266 seat box; only x 160-680 is rendered. #idle #all #tilt #back #head light the part that moves. -->
+<style>
+html,body{margin:0;background:#1c1c1e}svg{display:block}
+.lit{display:none}
+body.all .lit.l-cush, body.all .lit.l-back, body.all .lit.l-head, body.all .lit.l-frame,
+body.tilt .lit.l-cush, body.back .lit.l-back, body.back .lit.l-head, body.head .lit.l-head{display:inline}
+</style></head>
+<body>
+<svg width="520" height="266" viewBox="160 0 520 266" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="lea" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#4a4d55"/><stop offset="0.45" stop-color="#2c2e34"/><stop offset="1" stop-color="#17181b"/>
+  </linearGradient>
+  <linearGradient id="leaBack" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#4b4e56"/><stop offset="0.5" stop-color="#2e3036"/><stop offset="1" stop-color="#18191c"/>
+  </linearGradient>
+  <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2a2c31"/><stop offset="1" stop-color="#121316"/>
+  </linearGradient>
+  <linearGradient id="shell" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#1a1b1e"/><stop offset="1" stop-color="#0e0f11"/>
+  </linearGradient>
+  <linearGradient id="trim" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2b2d32"/><stop offset="0.15" stop-color="#1b1c20"/><stop offset="1" stop-color="#0d0e10"/>
+  </linearGradient>
+  <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#5d6168"/><stop offset="0.5" stop-color="#d9dce1"/><stop offset="1" stop-color="#4c5057"/>
+  </linearGradient>
+  <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.30"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="hlL" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#5fa2ff" stop-opacity="0.42"/><stop offset="1" stop-color="#2f7df6" stop-opacity="0.26"/>
+  </linearGradient>
+  <radialGradient id="spot" cx="0.5" cy="0.62" r="0.5">
+    <stop offset="0" stop-color="#33353c"/><stop offset="0.6" stop-color="#25262b"/><stop offset="1" stop-color="#1c1c1e"/>
+  </radialGradient>
+  <filter id="b6" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="b3" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="b1" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.8"/></filter>
+  <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5"/></filter>
+
+  <!-- the parts (seat faces left) -->
+  <path id="cush" d="M300 230 C276 230 262 222 258 208 C254 194 258 182 270 178 C290 172 318 176 340 180 C370 186 410 186 440 184 C456 183 466 190 468 204 L470 222 C470 228 464 231 456 231 Z"/>
+  <path id="cushSide" d="M258 206 C262 200 272 198 290 199 C340 202 410 203 468 202 L470 222 C470 228 464 231 456 231 L300 230 C276 230 262 222 258 208 Z"/>
+  <path id="back" d="M444 214 C436 198 434 184 440 170 C446 156 452 150 452 138 C452 122 456 106 464 92 C472 76 482 58 498 50 C512 44 530 44 542 52 C552 60 552 72 548 86 C540 120 528 160 514 200 C510 214 500 222 486 222 L462 222 C454 222 448 220 444 214 Z"/>
+  <path id="backWing" d="M444 214 C436 198 434 184 440 170 C446 156 452 150 452 138 C452 122 456 106 464 92 C472 76 482 58 498 50 C506 47 514 45 522 45 C506 54 494 72 486 92 C478 112 476 128 474 144 C472 160 466 170 466 186 C466 200 470 212 478 222 L462 222 C454 222 448 220 444 214 Z"/>
+  <path id="head" d="M500 26 C496 14 504 6 518 5 L548 6 C562 7 568 16 566 28 C564 36 558 40 548 40 L516 40 C506 40 502 34 500 26 Z"/>
+  <path id="frame" d="M296 230 L462 230 C470 230 474 236 472 242 L471 246 L300 247 C292 247 288 241 290 236 Z"/>
+</defs>
+
+<ellipse cx="410" cy="150" rx="230" ry="130" fill="url(#spot)"/>
+<!-- floor shadow and rails -->
+<ellipse cx="380" cy="256" rx="150" ry="6" fill="#000" fill-opacity="0.8" filter="url(#b6)"/>
+<rect x="276" y="250" width="214" height="4" rx="2" fill="#0b0c0d"/>
+<rect x="276" y="250" width="214" height="1.2" rx="0.6" fill="#3a3d44"/>
+<rect x="314" y="245" width="10" height="6" rx="2" fill="#141518"/>
+<rect x="440" y="245" width="10" height="6" rx="2" fill="#141518"/>
+
+<!-- side trim (plastic) with the seat switches -->
+<use href="#frame" fill="url(#trim)"/>
+<path d="M298 232 L462 232" stroke="#3a3d44" stroke-width="1" stroke-opacity="0.8"/>
+<rect x="316" y="236" width="30" height="6" rx="3" fill="#24262b"/>
+<rect x="316" y="236" width="30" height="1.6" rx="0.8" fill="#4a4e56"/>
+<rect x="352" y="236" width="10" height="6" rx="3" fill="#24262b"/>
+<g class="lit l-frame"><use href="#frame" fill="url(#blue)"/></g>
+
+<!-- headrest posts -->
+<rect x="519" y="36" width="4" height="13" rx="1.5" fill="url(#chrome)" transform="rotate(18 521 42)"/>
+<rect x="537" y="36" width="4" height="13" rx="1.5" fill="url(#chrome)" transform="rotate(18 539 42)"/>
+
+<!-- backrest -->
+<use href="#back" fill="url(#leaBack)"/>
+<use href="#backWing" fill="url(#lea)"/>
+<path d="M548 86 C540 120 528 160 514 200 C510 214 500 222 486 222" fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="7" filter="url(#b3)"/>
+<path d="M464 92 C472 76 482 58 498 50 C506 47 514 45 522 45 C506 54 494 72 486 92 C480 106 478 118 476 130 C468 122 462 108 464 92 Z" fill="url(#hlL)" opacity="0.55"/>
+<path d="M440 172 C444 162 450 154 451 146 C454 158 452 170 448 182 C444 190 440 186 440 172 Z" fill="url(#hlL)"/>
+<path d="M522 45 C506 54 494 72 486 92 C478 112 476 128 474 144 C472 160 466 170 466 186 C466 200 470 212 478 222" fill="none" stroke="#a7adb7" stroke-opacity="0.6" stroke-width="1" stroke-dasharray="3 2.5"/>
+<path d="M440 170 C446 156 452 150 452 138 C452 122 456 106 464 92 C472 76 482 58 498 50 C512 44 530 44 542 52" fill="none" stroke="#80858f" stroke-opacity="0.7" stroke-width="1.4" filter="url(#b1)"/>
+<g class="lit l-back">
+  <use href="#back" fill="none" stroke="#2f7df6" stroke-width="7" stroke-opacity="0.7" filter="url(#glow)"/>
+  <use href="#back" fill="url(#blue)"/>
+  <use href="#back" fill="none" stroke="#9cc6ff" stroke-width="1.4"/>
+</g>
+
+<!-- headrest -->
+<use href="#head" fill="url(#lea)"/>
+<path d="M503 16 C506 9 512 7 520 7 L546 8 C556 9 562 13 563 20 C544 16 522 15 503 16 Z" fill="url(#hl)"/>
+<path d="M504 31 C512 34 540 35 562 32" fill="none" stroke="#a7adb7" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2.5"/>
+<path d="M500 26 C496 14 504 6 518 5 L548 6 C562 7 568 16 566 28" fill="none" stroke="#80858f" stroke-opacity="0.75" stroke-width="1.4" filter="url(#b1)"/>
+<g class="lit l-head">
+  <use href="#head" fill="none" stroke="#2f7df6" stroke-width="7" stroke-opacity="0.7" filter="url(#glow)"/>
+  <use href="#head" fill="url(#blue)"/>
+  <use href="#head" fill="none" stroke="#9cc6ff" stroke-width="1.4"/>
+</g>
+
+<!-- shadow of the backrest on the cushion -->
+<ellipse cx="446" cy="192" rx="20" ry="12" fill="#000" fill-opacity="0.75" filter="url(#b3)"/>
+<use href="#cush" fill="url(#lea)"/>
+<use href="#cushSide" fill="url(#side)"/>
+<path d="M266 182 C282 174 306 175 330 179 C364 185 404 186 436 185 C410 191 366 192 330 188 C304 185 284 184 266 186 Z" fill="url(#hl)"/>
+<path d="M262 196 C268 186 276 182 286 181" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2" filter="url(#b1)"/>
+<path d="M264 205 C276 201 290 201 300 201 C350 204 410 205 462 204" fill="none" stroke="#a7adb7" stroke-opacity="0.6" stroke-width="1" stroke-dasharray="3 2.5"/>
+<path d="M306 181 C302 196 302 214 306 229" fill="none" stroke="#000" stroke-opacity="0.4" stroke-width="1.2"/>
+<path d="M258 208 C254 194 258 182 270 178 C290 172 318 176 340 180 C370 186 410 186 440 184" fill="none" stroke="#80858f" stroke-opacity="0.75" stroke-width="1.4" filter="url(#b1)"/>
+<g class="lit l-cush">
+  <use href="#cush" fill="none" stroke="#2f7df6" stroke-width="7" stroke-opacity="0.7" filter="url(#glow)"/>
+  <use href="#cush" fill="url(#blue)"/>
+  <use href="#cush" fill="none" stroke="#9cc6ff" stroke-width="1.4"/>
+</g>
+</svg>
+<script>document.body.className = (location.hash || '#idle').slice(1);</script>
+</body></html>

@@ -168,14 +168,16 @@ function start(ctx) {
         UI.card(cv, x0, y0, listW, bottom - y0);
         holdRects = [];
         const held = holding && holding.side === side ? holding : null;
-        seatView.drawSeat(cv, x0, y0, seat.motors, held).forEach((b) => {
+        // 0.6.0: the seat as a picture (seat_art.js), the part that moves lit blue; the buttons in two named groups
+        const label = (t, lx, ly) => UI.text(cv, t, lx, ly, 15, UI.C.dim, { align: 'center' });
+        seatView.drawSeat(cv, x0, y0, seat.motors, held, label).forEach((b) => {
             if (!b.usable) return;
             if (canHold) holdRects.push({ x: b.x, y: b.y, w: b.w, h: b.h, side, m: b.m, dir: b.dir, name: b.name });
             else UI.tap(cv, 'mv_' + b.m + '_' + b.dir, b.x, b.y, b.w, b.h, () => press(side, b.m, b.dir, true), b.w / 2);
         });
         UI.text(cv, side === 'driver' ? 'Driver' : 'Passenger', x0 + 24, y0 + 36, 22, UI.C.text, { bold: true });
-        UI.text(cv, held ? (seatView.BUTTONS.find((b) => b.m === held.m && b.dir === held.dir) || {}).name || '' : '',
-            x0 + 24, y0 + 62, 18, UI.C.accent, { bold: true });
+        if (held) UI.text(cv, (seatView.BUTTONS.find((b) => b.m === held.m && b.dir === held.dir) || {}).name || '',
+            x0 + 760 / 2, y0 + 34, 18, UI.C.accent, { bold: true, align: 'center' });
         // memories
         const mx = x0 + listW + 20, mw = right - mx;
         UI.card(cv, mx, y0, mw, bottom - y0);

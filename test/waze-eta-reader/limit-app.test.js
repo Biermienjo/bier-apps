@@ -170,7 +170,11 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     FakeRenderer.prototype.targets = 'map:1088x480,panel:1920x720,hud:800x480';   // a cluster with the whole panel
     await wait(3600);
     const targets = Object.keys(layers).map((k) => layers[k].target);
-    assert.ok(targets.length >= 3 && targets.every((t) => t === 'panel'), 'arrival, turn and limit on the cluster, none on the HUD: ' + JSON.stringify(targets));
+    // 0.8.7: on the HUD only the turn arrow and the arrival, whatever its switches say (here all off)
+    const hudParts = Object.keys(layers).map((k) => layers[k]).filter((l) => l.target === 'hud');
+    assert.strictEqual(hudParts.length, 2, 'two HUD cards (turn arrow, arrival): ' + JSON.stringify(hudParts.map((l) => [l.w, l.h, l.z])));
+    assert.ok(hudParts.every((l) => l.z === 12 || l.z === 13), 'no limit or alert card on the HUD');
+    assert.ok(Object.keys(layers).map((k) => layers[k]).filter((l) => l.target === 'panel').length >= 3, 'arrival, turn and limit on the cluster');
     // 0.8.6: the limit sign small, top left in Waze's window (it stood over BMW's speed)
     const sign = Object.keys(layers).map((k) => layers[k]).find((l) => l.target === 'panel' && l.w === 64);
     assert.ok(sign && sign.x === 608 && sign.y === 134 && sign.h === 96, 'the sign small, top left: ' + JSON.stringify(Object.keys(layers).map((k) => [layers[k].x, layers[k].y, layers[k].w, layers[k].h])));

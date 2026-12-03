@@ -1646,7 +1646,9 @@ class OverlayRenderer {
         this.slotStatus = inspectClusterSlotConfig(this.confDir);
         const enabled = s.enabled !== false;
         const targetPref = s.displayTarget || 'both';
-        const wantHud = enabled && (targetPref === 'both' || targetPref === 'hud');
+        // 0.17.2: Bier Waze draws nothing of Cockpit's on the HUD either (Nathan: there only the turn arrow and the
+        // arrival, which are Bier Route's)
+        const wantHud = enabled && s.mapHostMode !== 'bier_cluster' && (targetPref === 'both' || targetPref === 'hud');
         const wantCluster = enabled && (targetPref === 'both' || targetPref === 'cluster');
         const wazeOn = this._readWazeStatus(now);
 

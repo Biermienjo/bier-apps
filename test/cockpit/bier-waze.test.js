@@ -33,7 +33,7 @@ r.ready = true; r.connected = true; r.crHostMask = true; r.crHostLayers = true; 
 r.targets = 'map:1088x480,panel:1920x720,hud:800x480';
 r.canUsePanel = () => true; r._readWazeStatus = () => true; r._readClusterRenderStatus = () => false;
 const settings = {}; spec.settings.forEach((s) => { settings[s.key] = s.default; });
-Object.assign(settings, { mapHostMode: 'bier_cluster', clusterSpeedOverlay: 'on', displayTarget: 'cluster' });
+Object.assign(settings, { mapHostMode: 'bier_cluster', clusterSpeedOverlay: 'on', displayTarget: 'both' });
 const model = { units: 'metric', profile: { vehicleType: 'phev' }, telemetry: { speedKmh: 72, rpm: 0, stage: 'D' }, efficiency: {} };
 r.render(model, settings, Date.now());
 
@@ -46,6 +46,9 @@ assert.ok(!visible('speed') && !visible('speed_overlay'), 'no Cockpit speed even
 // 0.17.1: the panel is released (Pure Stock): BMW's own right card with its music player shows, no Cockpit readouts
 const onPanel = Object.keys(r.layers).filter((k) => r.layers[k] && r.layers[k].visible && r.layers[k].target === 'panel');
 assert.deepStrictEqual(onPanel, [], 'no Cockpit readout on the cluster: ' + onPanel);
+// 0.17.2: nothing of Cockpit's on the HUD either (there only Bier Route's turn arrow and arrival)
+const onHud = Object.keys(r.layers).filter((k) => r.layers[k] && r.layers[k].visible && r.layers[k].target === 'hud');
+assert.deepStrictEqual(onHud, [], 'no Cockpit layer on the HUD: ' + onHud);
 const marker = JSON.parse(fs.readFileSync(path.join(dir, 'marker'), 'utf8'));
 assert.strictEqual(marker.mode, 'bier_waze', 'Bier Route is told the style');
 assert.ok(spec.settings.find((s) => s.key === 'mapHostMode').options.some((o) => o[0] === 'bier_cluster' && /Bier Waze/.test(o[1])),

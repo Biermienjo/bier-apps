@@ -613,3 +613,7 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   photos, move it if it lands on the window's edge); his saved limit place is kept for the other styles.
 - Bier View's turn-signal camera (Nathan: bad 9 times out of 10, wants it gone): no code change; he removes Bier View
   and Bier View Camera in the MGU Store (or switches its camera off in Bier View).
+- HUD in Bier Waze (Cockpit 0.17.2, Route 0.8.7): Nathan wants only the turn arrow and the arrival there. Cockpit draws
+  nothing on the HUD in Bier Waze (`wantHud` false); Route shows its HUD turn card and arrival pill whatever their
+  switches, and never the HUD limit or alert cards (`partOn`). Waze's own HUD map is Bier Map's setting ("show the map
+  on"): he turns the HUD off there himself.

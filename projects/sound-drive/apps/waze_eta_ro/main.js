@@ -323,7 +323,11 @@ function background({ app, settings, signals, log }) {
      * the arrival, the turn, the limit and the alerts on the cluster by itself, whatever their switches say (Nathan:
      * one style, no settings to fiddle with). Their places and sizes stay his. The HUD keeps its own switches.
      */
-    const partOn = (part) => !!settings.get(part.enabled) || (part.target === 'panel' && cockpitStyle() === 'bier_waze');
+    // 0.8.7: and on the HUD only the turn arrow and the arrival (Nathan), whatever the HUD switches say: no limit, no alerts
+    const partOn = (part) => {
+        if (cockpitStyle() !== 'bier_waze') return !!settings.get(part.enabled);
+        return part.target === 'panel' || !!(part.turn || (!part.limit && !part.alert));
+    };
     /*
      * 0.8.2: with Bier Cluster on, the HUD shows what the cluster shows (Nathan: HUD and cluster did not run together; the
      * HUD had the raw readings, the cluster counts the distance down with the car's speed and holds the limit 20 s).

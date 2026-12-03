@@ -574,3 +574,7 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   when the last check was over 20 s old (5-10 s of nothing), and a finger lifted in that time was missed, so the seat
   then ran the full 10 s; 2.5 s without an answer / 1.5 s to see the motor run stopped good moves. Now: STOP at once on
   release, only an unknown seat is checked (that seat only), a release before the move began cancels it, 6 s / 3 s.
+- Bier Route 0.8.4: Nathan wants BMW's own speed and cruise on the cluster, from us only Waze's limit (plus arrival
+  and turn): the cluster's limit card is now the sign alone, large, on nothing (`drawSign`), and no card without a
+  limit; new setting `limitClusterSpeed` (default off) brings the old card with his speed back (button on the limit
+  card's page). Bier Cockpit's own speed on the cluster: its setting "Digital speed overlay" = Off (his choice to set).

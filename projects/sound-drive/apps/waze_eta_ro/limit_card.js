@@ -28,8 +28,24 @@ function limitValue(limit, speed) {
     return { kmh: limit, speed: shown, over: shown !== null && limit !== null && shown > limit };
 }
 
+/**
+ * 0.8.4: the sign alone, large, on nothing (Nathan: BMW's own speed and cruise on the cluster, only Waze's limit from
+ * us). value.signOnly; no limit read: nothing is drawn at all (the caller then shows no card).
+ */
+function drawSign(cv, part, value) {
+    const cx = part.w / 2, cy = part.h / 2, r = Math.min(part.w, part.h) / 2 - 4;
+    const style = { align: 'center', font: 'bold', literal: true };
+    if (value.kmh === null) return;
+    cv.arc(cx, cy, 0, r + 2, 0, 360, [12, 12, 14, 160]);      // a thin dark edge, so the rim stands out on any background
+    cv.arc(cx, cy, 0, r, 0, 360, RED);
+    cv.arc(cx, cy, 0, r * 0.78, 0, 360, WHITE);
+    const digits = String(value.kmh), size = digits.length > 2 ? r * 0.62 : r * 0.82;
+    cv.text(digits, cx, cy + size * 0.36, size, [17, 17, 17, 255], style);
+}
+
 /** The upright card: the speed above the sign, centred. */
 function drawUpright(cv, part, value) {
+    if (value.signOnly) { drawSign(cv, part, value); return; }
     const { w, h } = part, cx = w / 2, style = { align: 'center', font: 'bold', literal: true };
     cv.roundRect(1, 1, w - 2, h - 2, CARD_V.radius, SOLID);     // 0.7.4: not see-through: BMW's own speed digits showed behind it
     const color = value.over ? RED : WHITE, speed = value.speed === null ? '--' : String(value.speed);

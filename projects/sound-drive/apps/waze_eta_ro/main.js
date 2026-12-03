@@ -369,6 +369,10 @@ function background({ app, settings, signals, log }) {
         if (!stopped && ready) for (const part of PARTS) {
             let value = sample && sample.part === part ? sample.value : settings.get(part.enabled) && !(bierCluster() && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
             if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
+            // 0.8.4: on the cluster only the sign unless "your speed beside it" is on; no limit then means no card
+            if (value && part.limit && part.target === 'panel' && settings.get('limitClusterSpeed') !== true) {
+                value = value.kmh === null ? null : Object.assign({}, value, { speed: null, over: false, signOnly: true });
+            }
             if (value) values.set(part, value);
         }
         if (!values.size) { close(); return; }
@@ -395,7 +399,7 @@ function background({ app, settings, signals, log }) {
                 layers.set(part, layer = { ref, target, shape });
             } else if (shape !== layer.shape) { client.set(layer.ref, rect); layer.shape = shape; }
             const value = values.get(part);
-            const key = (value.demo ? 'demo:' : '') + (part.limit ? [value.kmh, value.speed, value.over].join(':') : part.alert ? [value.kind, value.distance].join(':') : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : etaLabel(value));
+            const key = (value.demo ? 'demo:' : '') + (part.limit ? [value.kmh, value.speed, value.over, value.signOnly ? 's' : ''].join(':') : part.alert ? [value.kind, value.distance].join(':') : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : etaLabel(value));
             if (layer.key === key) continue;
             if (isClusterEta(part)) {
                 const frame = glassFrame(part, value, layer.width);

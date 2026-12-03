@@ -79,6 +79,12 @@ function createScreen(o) {
             const small = (w - 56 - 50) / 6;
             TURN_DEMOS.forEach((label, i) => UI.button(cv, 'demo' + i + '_' + id, x + 28 + i * (small + 10), y + 240, small, 48, label,
                 () => act.demo(part, i), now === samples[i]));
+        } else if (kind === 'speed' && part.target === 'panel') {
+            // 0.8.4: the cluster's card can be the sign alone (BMW's own speed stays in view)
+            const withSpeed = settings.get('limitClusterSpeed') === true, half = (w - 66) / 2;
+            UI.button(cv, 'demo0_' + id, x + 28, y + 240, half, 48, 'Demo: limit 50', () => act.demo(part, 0), now === samples[0]);
+            UI.button(cv, 'withspeed_' + id, x + 38 + half, y + 240, half, 48, withSpeed ? 'Your speed: shown' : 'Only the limit',
+                () => set('limitClusterSpeed', !withSpeed), withSpeed);
         } else {
             UI.button(cv, 'demo0_' + id, x + 28, y + 240, w - 56, 48, kind === 'speed' ? 'Demo: limit 50, driving 57' : kind === 'alerts' ? 'Demo: speed camera in 200 m' : 'Demo arrival',
                 () => act.demo(part, 0), now === samples[0]);

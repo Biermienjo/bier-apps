@@ -561,3 +561,11 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   here) showing frames without their reference (a stream started without a keyframe, or packed updates dropped). Needs
   its log: `grep -i -E "error|corrupt|keyframe|idr|refus|budget|drop|packed" /var/opt/waze-on-cluster/log/waze-on-cluster.log | tail -n 30`.
 - Bier Comfort's brake again did not bring the seat back: no log yet (0.5.8 logs every easy exit step).
+
+### Back to the small map (Dec 2026): Bier Route 0.8.3
+- Nathan gave up on Bier Cluster ("you don't get the needles right"): he goes back to Bier Cockpit's "Center Small Map"
+  (`mapHostMode` = `center_panel`, he sets it himself; Bier Cluster's code stays in Cockpit, unused). He wants its way of
+  reading kept on the screens: Bier Route now counts the turn and alert distances down with the car's speed between
+  Waze readings (`countdown.js`, a copy of Cockpit's, ours, MIT here) and holds the last limit 20 s, on the cluster and
+  the HUD alike (so they show the same). A new drive (not READY) drops what was held. With Bier Cluster on, Route still
+  takes Cockpit's `/dev/shm/bier-cluster-now.json`. Test: `node test/waze-eta-reader/limit-app.test.js`.

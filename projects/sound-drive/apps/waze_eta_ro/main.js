@@ -11,6 +11,9 @@ const G = require('./kit/gauges');
 const { createScreen } = require('./screen');
 const { watchRetry } = require('./kit/watch-retry');
 const speedCard = require('./limit_card');
+const { Odometer, Countdown } = require('./countdown');
+// 0.8.3: Bier Cluster's way of reading, kept for the cards: distances counted down, the limit held a while
+const LIMIT_HOLD_MS = 20000;
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const READER_POLL_MS = 250;      // 0.7.0: was 2 s, then 0.7 s; the reader looks every 0.5 s and this comes on top of that
@@ -314,6 +317,8 @@ function background({ app, settings, signals, log }) {
      * Bier Cockpit writes it to /dev/shm/bier-cluster-now.json; taken while under 1.5 s old, else the reader's own.
      */
     let shareAt = 0, share = null;
+    const odo = new Odometer(), turnCount = new Countdown(), alertCount = new Countdown();
+    let heldLimit = null, shown = {};
     const clusterNow = (t) => {
         if (t - shareAt >= 100) {
             shareAt = t;
@@ -341,9 +346,22 @@ function background({ app, settings, signals, log }) {
         const fresh = (value, ttl) => value && now >= value.at && now - value.at < ttl ? value : null;
         const shared = bierCluster() ? clusterNow(now) : null;
         const eta = fresh(data.eta, 120000);
-        const turn = shared ? (shared.turn ? Object.assign({}, shared.turn, { at: now }) : null) : fresh(data.turn, 6500);
-        const read = shared ? (typeof shared.limit === 'number' ? { kmh: shared.limit, at: now } : null) : fresh(data.limit, 5500);
-        const alertRead = shared ? (shared.alert ? Object.assign({}, shared.alert, { at: now }) : null) : fresh(data.alert, 3000);
+        // 0.8.3: the car's distance added up (the last speed counts until the next: it is only sent when it changes)
+        odo.add(now, speedAt ? speed : 0);
+        const counted = (count, raw, key) => {
+            if (!raw) { count.clear(); return null; }
+            count.feed(key, raw.distance, typeof raw.seen === 'number' ? raw.seen : raw.at, odo);
+            return Object.assign({}, raw, { distance: count.value(odo) || raw.distance });
+        };
+        const rawTurn = fresh(data.turn, 6500), rawAlert = fresh(data.alert, 3000), rawLimit = fresh(data.limit, 5500);
+        const ownTurn = counted(turnCount, rawTurn, rawTurn && rawTurn.kind + '|' + (rawTurn.exit || ''));
+        const ownAlert = counted(alertCount, rawAlert, rawAlert && rawAlert.kind);
+        if (rawLimit && typeof rawLimit.kmh === 'number') heldLimit = { kmh: rawLimit.kmh, at: now };
+        const ownLimit = heldLimit && now - heldLimit.at < LIMIT_HOLD_MS ? heldLimit : null;
+        const turn = shared ? (shared.turn ? Object.assign({}, shared.turn, { at: now }) : null) : ownTurn;
+        const read = shared ? (typeof shared.limit === 'number' ? { kmh: shared.limit, at: now } : null) : ownLimit;
+        const alertRead = shared ? (shared.alert ? Object.assign({}, shared.alert, { at: now }) : null) : ownAlert;
+        shown = { turn: turn ? turn.distance : null, limit: read ? read.kmh : null, alert: alertRead ? alertRead.distance : null };
         // always there while switched on: without a limit it is still the speed
         const limit = speedCard.limitValue(read ? read.kmh : null, now - speedAt < SPEED_MAX_AGE ? speed : null);
         const sample = preview.current();
@@ -418,7 +436,10 @@ function background({ app, settings, signals, log }) {
         VehicleCondition: (v) => {
             const was = ready;
             ready = conditionOf(v && v.statusConditionVehicle) === 10;
-            if (!ready) preview.stop();
+            if (!ready) {                  // 0.8.3: a new drive starts afresh (the last readings are not held over)
+                preview.stop(); heldLimit = null; turnCount.clear(); alertCount.clear();
+                data = Object.assign({}, data, { turn: null, limit: null, alert: null });
+            }
             // the drive over: the collector switches itself off, so it never runs on unnoticed
             if (was && !ready && settings.get('collect')) settings.set('collect', false);
             tick();
@@ -443,7 +464,7 @@ function background({ app, settings, signals, log }) {
     const clearUnknown = () => request('uclear').then(r => { data = Object.assign({}, data, { unknown: 0 }); }).catch(() => {});
     const clearFrames = () => request('cclear').then(r => { frames = r.frames || null; }).catch(() => {});
     const keptFrames = () => request('cstat').then(r => { frames = r.frames || null; }).catch(() => {});
-    return { refresh, preview, clearFrames, clearUnknown, keptFrames, snapshot: () => ({ data, ready, frames, speed: Date.now() - speedAt < SPEED_MAX_AGE ? speed : null, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
+    return { refresh, preview, clearFrames, clearUnknown, keptFrames, snapshot: () => ({ data, ready, frames, shown, speed: Date.now() - speedAt < SPEED_MAX_AGE ? speed : null, clusterVisible: PARTS.some(part => part.target === 'panel' && layers.has(part)) }) };
 }
 
 // 0.6.0: the screen in the Bier style (screen.js). The bar buttons only matter where the screen takes no touch.

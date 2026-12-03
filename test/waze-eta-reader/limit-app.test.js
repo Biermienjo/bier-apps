@@ -97,6 +97,7 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     values.cluster = true;
     asked.length = 0;
     answer = { code: 'live', eta: null, limit: null };
+    watched.VehicleCondition({ statusConditionVehicle: 5 }); watched.VehicleCondition({ statusConditionVehicle: 10 });   // a new drive: nothing held
     settings.set('cluster', true);
     await wait(50);
     assert.ok(asked.indexOf('eta') >= 0 && asked.indexOf('limit') > asked.indexOf('eta'), 'with the arrival on too: both leases, the limit last');
@@ -132,11 +133,28 @@ const redPixels = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) if
     settings.set('limitHud', true);
     await wait(400);
     assert.ok(uploads.length > 0 && ring(last().px) > 0, 'the cluster holds 50: the HUD shows the sign too');
+    watched.VehicleCondition({ statusConditionVehicle: 5 }); watched.VehicleCondition({ statusConditionVehicle: 10 });
     shared = { at: Date.now() - 5000, turn: null, limit: 50, alert: null };   // Bier Cockpit gone: its old values are not used
     await wait(400);
     assert.strictEqual(ring(last().px), 0, 'an old share is not used: the reader\'s (no limit)');
     fs.readFileSync = realRead;
     console.log('ok   with Bier Cluster: the HUD shows the cluster\'s limit (held), not the raw reading');
+    // 0.8.3: without Bier Cluster (the small map), Bier Route itself counts the turn down and holds the limit
+    values.turnHud = true;
+    answer = { code: 'live', turn: { kind: 'left', distance: '300 m', at: Date.now(), seen: Date.now() }, limit: { kmh: 70, at: Date.now() } };
+    watched.statusCarSpeed2({ speedVehicleCentreOfGravity: 72 * 64 });
+    settings.set('turnHud', true);
+    await wait(300);
+    assert.strictEqual(bg.snapshot().shown.turn, '300 m', JSON.stringify(bg.snapshot().shown));
+    const t0 = Date.now();
+    await wait(1000);
+    const drove = Math.round(72 / 3.6 * (Date.now() - t0 + 300) / 1000);
+    const shownTurn = Number(String(bg.snapshot().shown.turn).replace(' m', ''));
+    assert.ok(Math.abs(300 - drove - shownTurn) <= 15, 'counted down with the speed: ' + shownTurn + ' (drove ~' + drove + ' m)');
+    answer = { code: 'live', turn: answer.turn, limit: null };                 // the sign not read for a while
+    await wait(6200);
+    assert.strictEqual(bg.snapshot().shown.limit, 70, 'the limit is held past the reader\'s own 5.5 s');
+    console.log('ok   without Bier Cluster: the turn counted down with the car\'s speed, the limit held');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

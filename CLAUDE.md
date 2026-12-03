@@ -617,3 +617,5 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   nothing on the HUD in Bier Waze (`wantHud` false); Route shows its HUD turn card and arrival pill whatever their
   switches, and never the HUD limit or alert cards (`partOn`). Waze's own HUD map is Bier Map's setting ("show the map
   on"): he turns the HUD off there himself.
+- Route 0.8.8: Nathan wants the limit on the HUD after all: in Bier Waze the HUD shows the turn arrow, the arrival and
+  the limit sign (sign alone, no card without a limit; BMW's HUD has the speed), still no alerts.

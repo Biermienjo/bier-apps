@@ -323,10 +323,11 @@ function background({ app, settings, signals, log }) {
      * the arrival, the turn, the limit and the alerts on the cluster by itself, whatever their switches say (Nathan:
      * one style, no settings to fiddle with). Their places and sizes stay his. The HUD keeps its own switches.
      */
-    // 0.8.7: and on the HUD only the turn arrow and the arrival (Nathan), whatever the HUD switches say: no limit, no alerts
+    // 0.8.7: and on the HUD only the turn arrow, the arrival and (0.8.8) the limit sign (Nathan), whatever the HUD
+    // switches say: no alerts there
     const partOn = (part) => {
         if (cockpitStyle() !== 'bier_waze') return !!settings.get(part.enabled);
-        return part.target === 'panel' || !!(part.turn || (!part.limit && !part.alert));
+        return part.target === 'panel' || !part.alert;
     };
     /*
      * 0.8.2: with Bier Cluster on, the HUD shows what the cluster shows (Nathan: HUD and cluster did not run together; the
@@ -387,7 +388,9 @@ function background({ app, settings, signals, log }) {
             let value = sample && sample.part === part ? sample.value : partOn(part) && !(bierCluster() && part.target === 'panel') && (part.limit ? limit : part.alert ? alertRead : part.turn ? turn : eta);
             if (value && part.limit && value.demo) value = Object.assign(speedCard.limitValue(value.limit, value.speed), { demo: true });
             // 0.8.4: on the cluster only the sign unless "your speed beside it" is on; no limit then means no card
-            if (value && part.limit && part.target === 'panel' && settings.get('limitClusterSpeed') !== true) {
+            // 0.8.8: in Bier Waze the HUD's limit is the sign alone too (BMW's own HUD shows the speed)
+            if (value && part.limit && ((part.target === 'panel' && settings.get('limitClusterSpeed') !== true) ||
+                (part.target === 'hud' && cockpitStyle() === 'bier_waze'))) {
                 value = value.kmh === null ? null : Object.assign({}, value, { speed: null, over: false, signOnly: true });
             }
             if (value) values.set(part, value);

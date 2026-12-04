@@ -59,6 +59,7 @@ function world(opts) {
                 else if (did === 0xD702) body = [].concat(...w.pos.map(u16));
                 else if (did === 0xD712) body = new Array(20).fill(0).map((_, i) => (i === 3 ? w.switches : 0));
                 else if (did === 0xD714) body = [w.heat, 20, 0, 20, 0, 0, 0, 0];
+                else if (did === 0xD710 && w.button !== undefined) body = [w.button, 0, 0, 0];
                 reply = body ? [0x62, data[0], data[1]].concat(body) : [0x7F, 0x22, 0x31];
             } else if (sid === 0x2E && did === 0xD708) {
                 const [m, act] = data.slice(2);
@@ -227,7 +228,35 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         for (let i = 0; i < 3; i++) await h2.tick(true);
         assert.strictEqual(h2.level('driver'), 0, 'refused three times: given up');
     }
-    console.log('ok   heating: level set and kept, the car\'s button wins, off out of READY or when time is up');
+    {
+        // 0.6.1, Nathan: while the app heats, the car's button did not turn it down (D714 keeps reading our level).
+        // The button itself (D710) is read: each press one step down, as the car's own button does
+        const w = world(); w.button = 0;
+        const h = new SeatHeat(w.link, { now: w.now, log: quiet });
+        h.set('driver', 3, 15, 'auto');
+        await h.tick(true); await h.tick(true);
+        assert.strictEqual(w.heat, 3);
+        w.button = 1; await w.sleep(1000); await h.tick(true);
+        assert.strictEqual(h.level('driver'), 2, 'one press: level 2');
+        await h.tick(true);
+        assert.strictEqual(w.heat, 2, 'sent at once');
+        await w.sleep(1000); await h.tick(true);
+        assert.strictEqual(h.level('driver'), 2, 'held down: one press, one step');
+        w.button = 0; await w.sleep(1000); await h.tick(true);
+        w.button = 1; await w.sleep(1000); await h.tick(true); await h.tick(true);
+        assert.strictEqual(w.heat, 1);
+        w.button = 0; await w.sleep(1000); await h.tick(true);
+        w.button = 1; await w.sleep(1000); await h.tick(true);
+        assert.strictEqual(h.level('driver'), 0, 'third press: off');
+        assert.strictEqual(w.heat, 0);
+        assert.ok(/button/.test(h.status.driver), h.status.driver);
+        // a seat whose module reports no button (2): heating goes on as before
+        const w2 = world(); w2.button = 2;
+        const h2 = new SeatHeat(w2.link, { now: w2.now, log: quiet });
+        h2.set('driver', 2, 0); await h2.tick(true); await w2.sleep(1000); await h2.tick(true);
+        assert.strictEqual(h2.level('driver'), 2);
+    }
+    console.log('ok   heating: level set and kept, the car\'s button wins (each press one step down), off out of READY or when time is up');
 
     // 7. easy exit (0.5.3): door open after a drive -> back; brake or start -> forward; waits instead of losing it
     {

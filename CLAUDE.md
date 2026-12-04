@@ -619,3 +619,11 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   on"): he turns the HUD off there himself.
 - Route 0.8.8: Nathan wants the limit on the HUD after all: in Bier Waze the HUD shows the turn arrow, the arrival and
   the limit sign (sign alone, no card without a limit; BMW's HUD has the speed), still no alerts.
+- Bier Comfort 0.6.1 (Nathan: once the heating had switched on by itself, the car's buttons no longer turned it down):
+  while a level set by diagnosis is kept (resent every 60 s), the module seems to leave its own button alone and 22 D714
+  keeps reading our level, so the old check never saw a press. Now, while the app heats a seat, `seat_heat.js` reads
+  22 D710 STAT_SCHALTER_SITZHEIZUNG every tick (EdiabasX BFS_G11: 0 not pressed, 1 pressed, 2 not fitted / coded,
+  255 invalid); a press steps the level down as BMW's button does (3 -> 2 -> 1 -> off). Unverified on the car: whether
+  his centre-console buttons show in D710 at all (the log says "seat heat driver: button D710 = ..."), and whether
+  the module acts on presses itself once our level lapses. If D710 stays 2 or never changes: look for the climate
+  control's seat-heating request over SOME/IP (`grep -o -i "[A-Za-z0-9_.]*seat[A-Za-z0-9_.]*heat[A-Za-z0-9_.]*" /etc/oap/someip/someip-interfaces.json | sort -u`).

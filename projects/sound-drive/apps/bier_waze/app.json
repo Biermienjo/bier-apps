@@ -1,0 +1,40 @@
+{
+  "id": "bier_waze",
+  "title": "Bier Waze",
+  "description": "Waze on the cluster with the arrival, the next turn and the speed limit, on the cluster and the HUD. BMW's own speed and music player stay. One app, almost no settings.",
+  "version": "0.1.0",
+  "language": "en",
+  "license": "MIT",
+  "vendor": "custom",
+  "loggingId": "BWAZ",
+  "mguHmi": ["ID7"],
+  "autostart": true,
+  "requires": {
+    "waze-eta-reader": "0.6.0",
+    "cluster-render": "0.3.7"
+  },
+  "signals": {
+    "de.bmw.infrastructure.VehicleCondition": {"_optional": "READY state for the cards", "VehicleCondition": "rs"},
+    "de.bmw.infotainment.vehicle.Vehicle2": {"_optional": "the car's speed, to count the turn's distance down", "statusCarSpeed2": "rs"},
+    "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
+      "_optional": "Waze's arrival through CarPlay (no screen needed), and what else CarPlay sends (logged)",
+      "_instances": "Main_Instance",
+      "waypoints": "rs",
+      "currentLaneGuiding": "rs",
+      "currentRoad": "rs"
+    },
+    "de.bmw.infotainment.a4a.carplay.CarPlayManager": {
+      "_optional": "whether CarPlay guides a route",
+      "_instances": "CarPlayManagerInst1",
+      "projectedGuidanceActive": "rs"
+    }
+  },
+  "screens": [
+    {"name": "MAIN", "kind": "canvas", "title": "Bier Waze", "fullscreen": true,
+      "buttons": [["BTN_CLUSTER", "Cluster on/off"], ["BTN_HUD", "HUD on/off"]]}
+  ],
+  "settings": [
+    {"key": "cluster", "label": "On the cluster", "type": "bool", "default": true, "hidden": true},
+    {"key": "hud", "label": "On the HUD", "type": "bool", "default": true, "hidden": true}
+  ]
+}

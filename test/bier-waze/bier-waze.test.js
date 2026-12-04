@@ -1,0 +1,108 @@
+'use strict';
+// Bier Waze 0.1.0 on the bench: a stand-in reader socket, cluster renderer and car (CarPlay's waypoints, READY, speed).
+// From the repo root: node test/bier-waze/bier-waze.test.js
+const assert = require('assert');
+const Module = require('module');
+const path = require('path');
+const { EventEmitter } = require('events');
+const APP = path.join(__dirname, '../../projects/sound-drive/apps/bier_waze');
+const KIT = path.join(__dirname, '../../projects/sound-drive/kit/runtime');
+
+const { decodeWaypoints } = require(APP + '/carplay_eta');
+const trip = { estimatedArrivalTime: { time: { hour: 18, minute: 42 } }, formattedDistance: { rawDistance: 19320, distance: '12.0', unit: 'MILE_US' }, travelTime: 1440, isCheckeredFlag: true };
+assert.deepStrictEqual(decodeWaypoints({ value: { waypoints: [{ travelTime: 120 }, trip] } }), { arrival: '18:42', duration: '24 min', distance: '19 km' });
+assert.deepStrictEqual(decodeWaypoints({ waypoints: { value: [{ value: Object.assign({}, trip, { formattedDistance: { rawDistance: 4300 } }) }] } }),
+    { arrival: '18:42', duration: '24 min', distance: '4,3 km' });
+assert.strictEqual(decodeWaypoints([{ travelTime: 0, formattedDistance: { rawDistance: 0 } }]), null, 'zeros: no route');
+assert.strictEqual(decodeWaypoints([{ travelTime: 4294967295, estimatedArrivalTime: { time: { hour: 24, minute: 1 } } }]), null, 'invalid values');
+assert.strictEqual(decodeWaypoints(null), null);
+console.log('ok   CarPlay waypoints -> arrival, time and distance left');
+
+let answer = { code: 'hidden' };
+const asked = [];
+const fakeNet = { createConnection(sock, connected) {
+    const s = new EventEmitter();
+    s.setTimeout = () => {}; s.destroy = () => {};
+    s.write = (text) => { asked.push(text.trim()); setImmediate(() => { s.emit('data', Buffer.from(JSON.stringify(answer))); s.emit('end'); }); };
+    setImmediate(connected);
+    return s;
+} };
+const layers = {};
+let refs = 0;
+class FakeRenderer extends EventEmitter {
+    connect() { this.targets = 'map:1088x480,panel:1920x720,hud:800x480'; setImmediate(() => this.emit('ready')); }
+    image(o) { const ref = ++refs; layers[ref] = o; return ref; }
+    set() {} drop(ref) { delete layers[ref]; }
+    close() { Object.keys(layers).forEach((k) => delete layers[k]); }
+    pixels() { return true; }
+}
+let app;
+const resolve = Module._resolveFilename, load = Module._load;
+Module._resolveFilename = function (req, ...rest) {
+    if (req.indexOf('./kit/') === 0) req = path.join(KIT, req.slice(6));
+    return resolve.call(this, req, ...rest);
+};
+Module._load = function (req) {
+    if (req === 'net') return fakeNet;
+    if (/kit[\/\\]runtime[\/\\]mgu$|^\.\/kit\/mgu$/.test(req)) return { run: (a) => { app = a; } };
+    if (req === './cluster_render_client') return { ClusterRender: FakeRenderer };
+    return load.apply(this, arguments);
+};
+require(APP + '/main.js');
+const spec = require(APP + '/app.json');
+const values = {}; spec.settings.forEach((s) => { values[s.key] = s.default; });
+const changed = [];
+const settings = { get: (k) => values[k], set: (k, v) => { values[k] = v; changed.forEach((f) => f()); }, onChange: (f) => changed.push(f) };
+const hooks = {};
+const signals = { watch: (iface, inst, h) => { hooks[iface.split('.').pop()] = h; return Promise.resolve({ proxy: null, shutdown() {} }); } };
+const logs = [];
+const events = new EventEmitter();
+const bg = app.background({ app: events, settings, signals, log: { info: (m) => logs.push(m), warn() {}, error: assert.fail } });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l.target === target);
+(async () => {
+    await wait(20);
+    hooks.VehicleCondition.VehicleCondition({ statusConditionVehicle: 10 });
+    hooks.Vehicle2.statusCarSpeed2({ speedVehicleCentreOfGravity: 72 * 64 });
+    // Waze not on the centre screen: the arrival still comes, from CarPlay
+    hooks.CarPlayManager.projectedGuidanceActive(true);
+    hooks.ProjectedModeGuiding.waypoints({ value: { waypoints: [trip] } });
+    await wait(300);
+    assert.strictEqual(bg.snapshot().shown.eta, '18:42  ·  24 min  ·  19 km');
+    assert.strictEqual(bg.snapshot().shown.etaSource, 'carplay');
+    assert.strictEqual(on('panel').length, 1, 'the arrival pill on the cluster (no turn or limit without Waze on screen)');
+    assert.strictEqual(on('hud').length, 1, 'and on the HUD');
+    assert.ok(logs.some((l) => /^carplay waypoints: /.test(l)) && logs.some((l) => /^carplay projectedGuidanceActive: /.test(l)), 'the probe logs what CarPlay sends');
+    console.log('ok   the arrival from CarPlay with Waze not on the screen, on the cluster and the HUD');
+    // Waze on the screen: the turn (counted down) and the limit (small sign top left in Waze's window)
+    answer = { code: 'live', eta: { arrival: '18:40', duration: '25 min', distance: '20 km', at: Date.now() },
+        turn: { kind: 'left', distance: '300 m', at: Date.now(), seen: Date.now() }, limit: { kmh: 70, at: Date.now() } };
+    await wait(400);
+    assert.ok(asked.indexOf('start') >= 0 && asked.indexOf('limit') >= 0, 'the reader is asked: ' + asked.join(' '));
+    assert.strictEqual(bg.snapshot().shown.etaSource, 'carplay', 'CarPlay\'s arrival wins over the screen\'s');
+    assert.strictEqual(on('panel').length, 3, 'cluster: arrival, turn, limit');
+    assert.strictEqual(on('hud').length, 3, 'HUD: arrival, turn, limit');
+    const sign = on('panel').find((l) => l.w === 64);
+    assert.ok(sign && sign.x === 608 && sign.y === 134, 'the limit sign small, top left in Waze\'s window');
+    const t0 = Date.now();
+    await wait(1000);
+    const drove = 72 / 3.6 * (Date.now() - t0 + 400) / 1000;
+    const d = Number(String(bg.snapshot().shown.turn).replace(' m', ''));
+    assert.ok(Math.abs(300 - drove - d) <= 15, 'the turn counted down with the speed: ' + d);
+    console.log('ok   with Waze on the screen: turn counted down, limit sign; CarPlay\'s arrival kept');
+    // the HUD switched off: only the cluster
+    settings.set('hud', false);
+    await wait(300);
+    assert.strictEqual(on('hud').length, 0, 'HUD off: nothing there');
+    assert.strictEqual(on('panel').length, 3);
+    // the route ends: CarPlay says no guidance, Waze gone from the screen
+    hooks.CarPlayManager.projectedGuidanceActive(false);
+    answer = { code: 'hidden' };
+    await wait(6000);
+    assert.strictEqual(bg.snapshot().shown.eta, null, 'no arrival after the route');
+    assert.strictEqual(bg.snapshot().shown.turn, null);
+    assert.strictEqual(bg.snapshot().shown.limit, 70, 'the limit is held a while (20 s)');
+    console.log('ok   HUD switch, the route ending, the limit held');
+    events.emit('shutdown');
+    process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });

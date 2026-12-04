@@ -1,0 +1,9 @@
+Bier Waze - Waze's arrival, next turn and speed limit on the cluster and the HUD of an iDrive 7 BMW.
+
+Built from Bier Route, which comes from metil31's Waze ETA iOS (MIT): https://github.com/metil31/idrive-apps
+The cluster-render client (cluster_render_client.js) is Robert Nisipeanu's, MPL-2.0:
+https://github.com/robertnisipeanu/idrive-apps
+
+Facts used, no code: Waze's arrival in ProjectedModeGuiding.waypoints (arefahmad/idrive7-apps, ETA Bar); the
+waypoint structure (metil31's HUD Romania test); Waze sends CarPlay no maneuvers (JustAnotherPU/waze-hud).
+The screen reader (the Bier Route Reader tool) includes an analysis atlas based on Inter, SIL OFL 1.1.

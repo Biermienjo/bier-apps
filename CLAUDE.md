@@ -627,3 +627,24 @@ Nathan (2 Dec): the turn distance "hundreds of metres behind", and sometimes ano
   his centre-console buttons show in D710 at all (the log says "seat heat driver: button D710 = ..."), and whether
   the module acts on presses itself once our level lapses. If D710 stays 2 or never changes: look for the climate
   control's seat-heating request over SOME/IP (`grep -o -i "[A-Za-z0-9_.]*seat[A-Za-z0-9_.]*heat[A-Za-z0-9_.]*" /etc/oap/someip/someip-interfaces.json | sort -u`).
+
+## Bier Waze (`bier_waze` 0.1.0, 4 Dec 2026; not tried on the car)
+Nathan removed Bier Cockpit and Bier Route: one app, almost no settings, a small Waze on the cluster, BMW's own speed
+and music player, from us only the arrival, the turn and the limit (cluster and HUD), and he does not want Waze on the
+centre screen. Findings (research 4 Dec 2026):
+- The map is no problem: waze-on-cluster shows CarPlay's own cluster stream (the "alternate screen", port 6031; Waze
+  needs its server flag for it), not the centre screen. The centre screen may show anything.
+- An iPhone app cannot read Waze's data (iOS sandbox); Waze's Transport SDK is for transport partners only.
+- Waze sends CarPlay no maneuvers (waze-hud: it never sets CPManeuver.maneuverType; its cluster stream has no
+  instruction card, only the map, the car's chevron and a white junction arrow). Waze 5.4's cluster turn-by-turn is
+  shown on iDrive 8.5, nothing confirms iDrive 7. So the turn and Waze's limit exist only on the centre screen.
+- The arrival does come without the screen: Waze fills ProjectedModeGuiding.waypoints (Main_Instance) through CarPlay.
+- BMW's own speed-limit recognition: Nathan finds it very bad, so not used.
+The app (`apps/bier_waze`, MIT, from Bier Route): `carplay_eta.js` decodes the waypoints (own code; structure from
+metil31's HUD Romania test); `cards.js` is Bier Route's card drawing; fixed places (cluster: limit sign 608,134 64 x 96,
+turn card and arrival pill at Route's defaults; HUD: Route's defaults); settings `cluster` and `hud` only. The arrival
+from CarPlay wins over the screen's; turn and limit from the reader (`start`, `limit` leases) when Waze is on the centre
+screen, the turn counted down, the limit held 20 s. A probe logs what CarPlay sends ("carplay waypoints / currentRoad /
+currentLaneGuiding / projectedGuidanceActive", and the catalog's ProjectedModeGuiding names once). Needs Bier Map (the
+map) and the reader tool (requires 0.6.0). Test: `node test/bier-waze/bier-waze.test.js`. After a ride:
+`grep "carplay" /var/opt/public/oap/oap_*/data/bier_waze.log | tail -n 30`.

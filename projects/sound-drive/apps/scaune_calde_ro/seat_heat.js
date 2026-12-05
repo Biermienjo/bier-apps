@@ -12,12 +12,12 @@
  * Before each resend the level is read: a different level (or 0) within those 120 s means the driver used the car's
  * own button, and the car's choice is then left alone.
  *
- * 0.6.1 (Nathan: the car's buttons no longer turned it down once it had switched on by itself): while a level set this
- * way is kept, the module seems to leave its own button alone, and 22 D714 keeps reading our level, so the check above
- * never saw a press. Now the button itself is read while this app heats a seat: 22 D710 STAT_SCHALTER_SITZHEIZUNG
- * (EdiabasX BFS_G11: 0 not pressed, 1 pressed, 2 not fitted / not coded, 255 invalid). A press does what the car's
- * button does, one step down (3 -> 2 -> 1 -> off). Read about every second, so a very short tap can be missed; the
- * button's readings are written to the log (whether this car reports it at all is not yet seen).
+ * 0.6.1 / 0.6.3 (Nathan): while a level set this way is kept, the module leaves its own button alone and 22 D714
+ * keeps reading our level. So the button itself is read while this app heats a seat: 22 D710
+ * STAT_SCHALTER_SITZHEIZUNG (EdiabasX BFS_G11: 0 not pressed, 1 pressed, 2 not fitted / not coded, 255 invalid).
+ * 0.6.1 stepped the level down per press, which was slow and missed taps (each read takes a while). Since 0.6.3 the
+ * first press switches this app's heating off and hands the seat back: from then on the car's button works as usual.
+ * Read on every tick (about four times a second) while heating; a very short tap can still be missed.
  */
 
 const RESEND_MS = 60000;
@@ -53,7 +53,7 @@ class SeatHeat {
     /** The level this app keeps a seat at, or 0. */
     level(side) { const w = this.wants[side]; return w && !w.off ? w.level : 0; }
 
-    /** Every second or so. ready: the car is in READY (no heating otherwise: it would drain the 12 V battery). */
+    /** Every comfort tick (0.6.3: about four times a second, for the button). ready: the car is in READY (no heating otherwise: it would drain the 12 V battery). */
     async tick(ready) {
         if (this.busy) return;
         this.busy = true;
@@ -74,6 +74,7 @@ class SeatHeat {
         }
         if (w.sentAt && await this._button(side, w)) return;
         if (w.sentAt && now - w.sentAt < RESEND_MS) return;
+        if (w.failedAt && now - w.failedAt < 1000) return;          // a refused write is tried again after a second
         if (w.sentAt) {
             const r = await this.link.read(side, [0xD7, 0x14]);
             const now2 = this.now();
@@ -86,9 +87,9 @@ class SeatHeat {
         const ok = await this.link.write(side, [0xD7, 0x14, w.level, 0, 0, 0, 0, 0, 0]);
         if (this.wants[side] !== w) return;          // changed while it was sent
         if (ok) {
-            w.sentAt = this.now(); w.fails = 0;
+            w.sentAt = this.now(); w.fails = 0; w.failedAt = 0;
             this.status[side] = 'level ' + w.level + (w.until === Infinity ? '' : ', ' + Math.max(1, Math.ceil((w.until - w.sentAt) / 60000)) + ' min left');
-        } else if (++w.fails >= MAX_FAILS) {
+        } else if ((w.failedAt = this.now(), ++w.fails >= MAX_FAILS)) {
             this.wants[side] = null;
             this.status[side] = 'the seat module did not take it';
             this.log.warn('seat heat ' + side + ': refused ' + MAX_FAILS + ' times');
@@ -97,8 +98,8 @@ class SeatHeat {
 
     /**
      * The car's own seat-heating button (D710), read while this app keeps a level. A press (pressed after not pressed)
-     * steps the level down as the car's button would; at 0 the seat is switched off and left to the car. Returns true
-     * when it changed something.
+     * switches this app's heating off and leaves the seat to the car, whose button then works as usual. Returns true
+     * when it did.
      */
     async _button(side, w) {
         const r = await this.link.read(side, [0xD7, 0x10]);
@@ -107,15 +108,9 @@ class SeatHeat {
         if (v !== was && v !== null) this.log.info('seat heat ' + side + ': button D710 = ' + v);
         if (v !== null) this.button[side] = v;
         if (!(v === 1 && was === 0) || this.wants[side] !== w) return false;
-        const level = w.level - 1;
-        if (level <= 0) {
-            await this.link.write(side, [0xD7, 0x14, 0, 0, 0, 0, 0, 0, 0]);
-            if (this.wants[side] === w) this.wants[side] = null;
-            this.status[side] = 'switched off with the car\'s button';
-        } else {
-            w.level = level; w.sentAt = 0;                // sent at once below / on the next tick
-            this.status[side] = 'level ' + level + ' (the car\'s button)';
-        }
+        await this.link.write(side, [0xD7, 0x14, 0, 0, 0, 0, 0, 0, 0]);
+        if (this.wants[side] === w) this.wants[side] = null;
+        this.status[side] = 'off: the car\'s button has the seat again';
         return true;
     }
 

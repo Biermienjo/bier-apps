@@ -167,7 +167,7 @@ function createComfort(o) {
     // ---- memories ----
     function saveMemory() { try { o.memory.save(memory); return true; } catch (e) { log.warn('memories: ' + e); return false; } }
 
-    let lastTick = 0, heatAt = 0;
+    let lastTick = 0;
     return {
         observeCondition,
         /**
@@ -282,7 +282,7 @@ function createComfort(o) {
                 if (wasSilent !== dsc.misses >= 3) log.info('easy exit: DSC ' + (wasSilent ? 'answers again: ' + dsc.text() : 'gives no answer'));
             }
             if (exit) await exit.tick();
-            if (heat && t - heatAt >= 1000) { heatAt = t; await heat.tick(ready()); }
+            if (heat) await heat.tick(ready());
         },
 
         stop() {

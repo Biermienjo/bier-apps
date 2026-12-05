@@ -655,3 +655,7 @@ to 15 minutes after the last door or condition event, so also after the car was 
 2 minutes after the driver's door last opens or closes (`BRAKE_WATCH_MS`); later a start still brings the seat back.
 The test checks that no diagnostic request goes out while parked. Rule for every app: nothing asks the car's modules
 repeatedly unless the car is in READY or the driver just did something. Not tried on the car.
+- Bier Comfort 0.6.3 (car, 5 Dec 2026: with 0.6.1 the car's seat-heat button worked "half and very slow" while Comfort
+  heated, and smoothly once Comfort had let go; so D710 does report the button on his car): the first press now switches
+  Comfort's heating off and hands the seat back (no more stepping down through the app); the button is read every
+  comfort tick (~250 ms, was 1 s) while heating. Not tried on the car.

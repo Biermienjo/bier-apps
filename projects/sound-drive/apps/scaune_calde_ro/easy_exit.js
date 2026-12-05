@@ -26,6 +26,7 @@ const NEED_RELEASE_MS = 10000;     // 0.5.8: a foot on the brake right after the
 const DOOR_KEEP_MS = 8000;          // a door opening waits this long for the seat to be ready
 const RETURN_KEEP_MS = 20000;       // a brake / start waits this long
 const SAVED_KEEP_MS = 7 * 86400000; // a saved "out" older than a week is forgotten
+const BRAKE_WATCH_MS = 120000;      // 0.6.2: the brake is asked for this long after the driver's door last moved
 const DRIVING = [8, 10, 12];
 
 /** A valid statusBrakingDriver value (0-2 or a name), or null (3, ..._UNGUELTIG, missing). */
@@ -78,14 +79,14 @@ class EasyExit {
         this.wantAt = null;             // a return waiting to be done
         this.wantBy = '';
         this.busy = false;
-        this.activeAt = this.now();     // the last door, condition or seat event: the DSC is asked for a while after it
+        this.doorMovedAt = null;        // when the driver's door last opened or closed: the DSC is asked a while after it
         this._restore();
     }
 
     /** The driver's door: true open, false closed, null unknown. */
     /** eligible: whether this opening counts as getting out (the caller knows; else o.afterDrive() decides). */
     door(open, eligible) {
-        if (open !== this.doorOpen) this.activeAt = this.now();
+        if ((open === true || open === false) && open !== this.doorOpen) this.doorMovedAt = this.now();
         if (open === true && this.doorOpen !== true) {
             // 0.5.7 (car log): an opening while the seat is back (getting in again) is not kept for later: it sent the
             // seat back again 6 s after the brake had brought it forward
@@ -98,7 +99,6 @@ class EasyExit {
 
     /** The car's condition changed (VehicleCondition numbers): started again while the seat is back -> it comes back. */
     condition(next, prev) {
-        this.activeAt = this.now();
         if (this.state === 'out' && (next === 8 || next === 10) && DRIVING.indexOf(prev) < 0) this.startedAt = this.now();
     }
 
@@ -133,11 +133,13 @@ class EasyExit {
     _say(s) { if (s !== this.status) this.log.info('easy exit: ' + s); this.status = s; }
 
     /**
-     * Whether the brake is wanted now: while the seat is back (until 15 min after the last event). 0.5.8: no longer while
-     * a door opening waits (each DSC reading held the start of the move up).
+     * Whether the brake is wanted now: while the seat is back, for 2 minutes after the driver's door last opened or
+     * closed (getting out, and getting back in). 0.6.2 (Nathan: BMW's energy management warning): before, the DSC was
+     * asked about four times a second for up to 15 minutes after parking, which kept the car awake. Later than that, a
+     * start still brings the seat back. 0.5.8: not while a door opening waits (each reading held the move up).
      */
     wantsBrake() {
-        return this.state === 'out' && this.now() - this.activeAt < 15 * 60000;
+        return this.state === 'out' && this.doorMovedAt !== null && this.now() - this.doorMovedAt < BRAKE_WATCH_MS;
     }
 
     /** For the Exit page: what the brake reads. */
@@ -194,7 +196,6 @@ class EasyExit {
             if (why2 !== 'done' && !(after && this.home - after[0] >= 10)) { this._idle('stopped: ' + why2); return; }
             this.outAt = after ? after[0] : target;
             this.state = 'out';
-            this.activeAt = this.now();
             // released when the move started: that is its rest; not known or pressed: the next 10 s only a release is
             // learnt (the foot that was already on it), then any press counts
             this.brakeRest = before !== null && brakingOf(before) !== true ? before : null;

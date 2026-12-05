@@ -412,6 +412,12 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         for (let i = 0; i < 4; i++) { await w.sleep(15000); await c.tick(); }
         assert.strictEqual(c.snapshot().exit.state, 'out', 'released brake: stays back');
         assert.ok(/released, 0\.0 bar/.test(c.snapshot().exit.brake), c.snapshot().exit.brake);
+        // 0.6.2: two minutes after the door was shut nothing asks the car anything (the 12 V battery)
+        for (let i = 0; i < 5; i++) { await w.sleep(15000); await c.tick(); }
+        const quietFrom = w.sent.length;
+        for (let i = 0; i < 20; i++) { await w.sleep(5000); await c.tick(); }
+        assert.strictEqual(w.sent.length, quietFrom, 'parked: no diagnostic requests: ' + JSON.stringify(w.sent.slice(quietFrom, quietFrom + 4)));
+        c.observeDoor(true); await w.sleep(250); await c.tick();  // getting back in: the brake is watched again
         c.observeBrake(1);                                       // statusBrakingDriver is ignored while the DSC answers
         w.brakeBar = 25; w.pedalMm = 30;                         // the foot on the brake, the car still off
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
@@ -419,7 +425,7 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2, 'back home: ' + (w.pos[0] - home));
         assert.ok(mem.exit && mem.exit.home === undefined && mem.exit.lastHome === home, 'only the last home is kept');
         // getting in (the car was not driven in the last minute): the door does nothing
-        w.brakeBar = 0; w.pedalMm = 12; c.observeBrake(0); c.observeDoor(true);
+        w.brakeBar = 0; w.pedalMm = 12; c.observeBrake(0); c.observeDoor(false); c.observeDoor(true);
         for (let i = 0; i < 3; i++) { await w.sleep(250); await c.tick(); }
         assert.strictEqual(c.snapshot().exit.state, 'idle');
         assert.ok(Math.abs(w.pos[0] - home) <= CLOSE + 2);

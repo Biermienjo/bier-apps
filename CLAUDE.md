@@ -648,3 +648,10 @@ screen, the turn counted down, the limit held 20 s. A probe logs what CarPlay se
 currentLaneGuiding / projectedGuidanceActive", and the catalog's ProjectedModeGuiding names once). Needs Bier Map (the
 map) and the reader tool (requires 0.6.0). Test: `node test/bier-waze/bier-waze.test.js`. After a ride:
 `grep "carplay" /var/opt/public/oap/oap_*/data/bier_waze.log | tail -n 30`.
+
+### Bier Comfort 0.6.2: no diagnostics while parked (Nathan: BMW's energy management warning, 5 Dec 2026)
+Likely (not proven) partly ours: with the seat back, the brake was read from the DSC about four times a second for up
+to 15 minutes after the last door or condition event, so also after the car was off, keeping it awake. Now only for
+2 minutes after the driver's door last opens or closes (`BRAKE_WATCH_MS`); later a start still brings the seat back.
+The test checks that no diagnostic request goes out while parked. Rule for every app: nothing asks the car's modules
+repeatedly unless the car is in READY or the driver just did something. Not tried on the car.

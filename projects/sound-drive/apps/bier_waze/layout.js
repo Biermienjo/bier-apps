@@ -8,10 +8,10 @@ const speedCard = require('./limit_card');
 // id, setting key, screen, name, texture size (w, h), default centre (cx, cy) and shown size (sw, sh)
 const PARTS = [
     { id: 'eta_cluster', key: 'etaCluster', target: 'panel', name: 'Arrival', w: 270, h: 48, cx: 960, cy: 545, sw: 270, sh: 48 },
-    { id: 'turn_cluster', key: 'turnCluster', target: 'panel', name: 'Turn', turn: true, w: 138, h: 56, cx: 960, cy: 240, sw: 138, sh: 56 },
+    { id: 'turn_cluster', key: 'turnCluster', target: 'panel', name: 'Turn', turn: true, w: 160, h: 94, cx: 960, cy: 240, sw: 160, sh: 94 },
     { id: 'limit_cluster', key: 'limitCluster', target: 'panel', name: 'Limit', limit: true, w: speedCard.CARD_V.w, h: speedCard.CARD_V.h, cx: 640, cy: 182, sw: 64, sh: 96 },
     { id: 'eta_hud', key: 'etaHud', target: 'hud', name: 'Arrival', w: 230, h: 46, cx: 220, cy: 270, sw: 230, sh: 46 },
-    { id: 'turn_hud', key: 'turnHud', target: 'hud', name: 'Turn', turn: true, w: 118, h: 44, cx: 415, cy: 185, sw: 118, sh: 44 },
+    { id: 'turn_hud', key: 'turnHud', target: 'hud', name: 'Turn', turn: true, w: 150, h: 94, cx: 415, cy: 185, sw: 150, sh: 94 },
     { id: 'limit_hud', key: 'limitHud', target: 'hud', name: 'Limit', limit: true, w: 56, h: 56, cx: 600, cy: 90, sw: 56, sh: 56 },
 ];
 // 0.2.2: the cluster's cards live in the map window (cluster-render's `map` target, 1088 x 480 at 416,120 of the

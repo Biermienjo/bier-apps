@@ -26,6 +26,15 @@ const turn = (names, layout) => readTurn(frame(names), 1920, 720, templates, lay
 const eta = readEta(frame(['full-eta-hours']), 1920, 720, templates);
 assert.deepStrictEqual(eta && [eta.arrival, eta.duration, eta.distance, eta.layout], ['17:56', '1:24 hr', '127 km', 'fullscreen']);
 console.log('ok   arrival with a duration of an hour and more');
+// 0.7.0: lanes (the lane to take marked) and the "then" arrow (Nathan's screens, 6 Dec 2026; road names painted out)
+const lanesOf = (t) => t.lanes.map((l) => l.kind[0] + (l.active ? '*' : '')).join(' ');
+for (const [name, lanes, then] of [['full-lanes-then-right', 'l s s r*', 'right'], ['full-lanes-then-left', 'l s* s*', 'left'], ['full-lanes-no-then', 'l s* r', undefined]]) {
+    const t = readTurn(frame([name]), 1920, 720, templates, 'fullscreen');
+    assert.ok(t && t.lanes, name + ': lanes read ' + JSON.stringify(t));
+    assert.strictEqual(lanesOf(t), lanes, name);
+    assert.strictEqual(t.then, then, name + ': then');
+}
+console.log('ok   lanes and the then arrow');
 // the limit: 90 was never read (the atlas' 9 did not fit Waze's narrow digits); the sign sits lower with Waze's top buttons
 assert.strictEqual(limit(['full-sign-90'], 'fullscreen'), 90);
 assert.strictEqual(limit(['full-sign-120'], 'fullscreen'), 120);

@@ -39,6 +39,56 @@ function drawLanes(cv, lanes, cx, y, width) {
     });
 }
 
+/** A small arrow for the "then" row and the lanes: kind 'left' | 'right' | 'straight', centred on x, y. */
+function smallArrow(cv, x, y, kind, color, s) {
+    if (kind === 'straight') {
+        cv.polyline([[x, y + 8 * s], [x, y - 7 * s]], 3 * s, color);
+        cv.polyline([[x - 5 * s, y - 2 * s], [x, y - 8 * s], [x + 5 * s, y - 2 * s]], 3 * s, color);
+        return;
+    }
+    const d = kind === 'left' ? -1 : 1;
+    cv.polyline([[x - 5 * d * s, y + 8 * s], [x - 5 * d * s, y - 1 * s], [x - 2 * d * s, y - 4 * s], [x + 6 * d * s, y - 4 * s]], 3 * s, color);
+    cv.polyline([[x + 1 * d * s, y - 9 * s], [x + 6 * d * s, y - 4 * s], [x + 1 * d * s, y + 1 * s]], 3 * s, color);
+}
+
+/*
+ * The turn card (0.3.0, Nathan): the arrow and distance, under them the lanes (the lane to take white) and under that
+ * what comes next ("then" and its arrow). Only as tall as what Waze shows; the canvas is the part's size, the rest of
+ * it see-through.
+ */
+function drawTurn(part, value) {
+    const { w, h } = part;
+    const cv = new ScaledCanvas(w, h, TEXTURE_SCALE);
+    cv.clear();
+    const lanes = value.lanes && value.lanes.length ? value.lanes : null;
+    const height = 38 + (lanes ? 28 : 0) + (value.then ? 24 : 0);
+    cv.roundRect(1, 1, w - 2, height, 12, [24, 27, 31, 225]);
+    const style = { align: 'center', font: 'bold', literal: true };
+    const text = (value.demo ? 'Demo ' : '') + value.distance;
+    const size = Math.min(20, 20 * (w - 64) / Math.max(1, cv.textWidth(text, 20, style)));
+    const tw = cv.textWidth(text, size, style), left = (w - (30 + tw)) / 2, iconX = left + 12, y = 20;
+    if (value.kind.startsWith('fork-')) drawFork(cv, iconX, y, value.kind === 'fork-left');
+    else if (value.kind === 'roundabout') {
+        cv.arc(iconX, y, 8, 11, 0, 360, '#7a8188'); cv.arc(iconX, y, 7, 11, 20, 284, '#ffffff');
+        cv.text(String(value.exit), iconX, y + 4, 12, '#ffffff', style);
+    } else if (value.kind === 'left' || value.kind === 'right') smallArrow(cv, iconX, y, value.kind, '#ffffff', 1.3);
+    else smallArrow(cv, iconX, y, 'straight', value.kind === 'straight' ? '#ffffff' : '#838a93', 1.3);
+    cv.text(text, left + 30 + tw / 2, y + size * 0.36, size, '#ffffff', style);
+    let at = 40;
+    if (lanes) {
+        const step = Math.min(30, (w - 16) / lanes.length), first = w / 2 - step * (lanes.length - 1) / 2;
+        lanes.forEach((lane, i) => smallArrow(cv, first + step * i, at + 12, lane.kind, lane.active ? '#ffffff' : '#666c75', 1));
+        at += 28;
+    }
+    if (value.then) {
+        cv.polyline([[10, at], [w - 10, at]], 1, [90, 95, 104, 255]);
+        cv.text('then', w / 2 - 16, at + 17, 13, '#aab0b8', style);
+        smallArrow(cv, w / 2 + 16, at + 12, value.then, '#ffffff', 0.85);
+    }
+    const pixels = cv.canvas.d;
+    return Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+}
+
 function drawOverlay(part, value) {
     const { w, h } = part;
     const cv = new ScaledCanvas(w, h, TEXTURE_SCALE);
@@ -159,4 +209,4 @@ function glassFrame(part, value, previous) {
     };
 }
 
-module.exports = { drawOverlay, glassFrame, etaLabel, isClusterEta, TEXTURE_SCALE, GLASS_SCALE };
+module.exports = { drawTurn, drawOverlay, glassFrame, etaLabel, isClusterEta, TEXTURE_SCALE, GLASS_SCALE };

@@ -706,3 +706,9 @@ Patch button blindly, it would write the tool's default over these values.
 - Bier Waze 0.2.5 (car, 6 Dec 2026: above 10 km the cluster's turn distance kept falling back): Waze shows whole km
   there ("42 km" until "41 km"), and the countdown treated a reading as exact to 100 m. Its tolerance now follows the
   text (km without decimal 1000 m, with decimal 100 m, metres 10 m). Not tried on the car.
+- Reader 0.7.0 / Bier Waze 0.3.0 (Nathan's screens, 6 Dec 2026; not tried on the car): lanes (arrow kinds by where the
+  head leans, the lane to take white) and the "then" arrow (right end or left end of the row under the thin line) of the
+  fullscreen turn card; upstream's lane reading did not fit this card. Arrival distances in "meter" ("520 meter") read
+  too (the missing letters as wildcards). The turn card grew a lane row and a "then" row (`cards.drawTurn`, 160 x 94,
+  only as tall as needed). Only fullscreen: split-screen lanes / then are not read. Fixtures: `test/waze-eta-reader/crops`
+  `full-lanes-*` (road names painted out).

@@ -47,7 +47,7 @@ const PGUIDE = 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedMod
 const CARPLAY = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
 
 const EXAMPLE_MS = 180000;              // example cards switch themselves off
-const EXAMPLE = { eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'right', distance: '300 m' }, limit: 50 };
+const EXAMPLE = { eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'right', distance: '300 m', then: 'left', lanes: [{ kind: 'left' }, { kind: 'straight' }, { kind: 'right', active: true }] }, limit: 50 };
 
 function request(command) {
     return new Promise((resolve, reject) => {
@@ -146,12 +146,12 @@ function background({ app, settings, signals, log }) {
                 layers.set(part, layer = { ref, shape });
             } else if (layer.shape !== shape) { client.set(layer.ref, rect); layer.shape = shape; }
             const value = values.get(part);
-            const key = part.limit ? 's' + value.kmh : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : cards.etaLabel(value);
+            const key = part.limit ? 's' + value.kmh : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes), value.then].join(':') : cards.etaLabel(value);
             if (layer.key === key) continue;
             if (cards.isClusterEta(part)) {
                 const frame = cards.glassFrame(part, value, layer.width);
                 if (client.pixels(layer.ref, [frame.area], frame.pixels)) { layer.width = frame.width; layer.key = key; }
-            } else if (client.pixels(layer.ref, null, part.limit ? speedCard.drawLimit(part, value) : cards.drawOverlay(part, value))) layer.key = key;
+            } else if (client.pixels(layer.ref, null, part.limit ? speedCard.drawLimit(part, value) : part.turn ? cards.drawTurn(part, value) : cards.drawOverlay(part, value))) layer.key = key;
         }
     }
 

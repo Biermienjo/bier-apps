@@ -143,6 +143,7 @@ function match(glyphs, pattern, templates, capHeight) {
     if (glyphs.length !== pattern.length) return null;
     let text = '', cost = 0;
     for (let i = 0; i < glyphs.length; i++) {
+        if (pattern[i] === '?') { text += '?'; continue; }         // a letter the atlas does not have
         const glyph = glyphs[i], allowed = pattern[i] === '#' ? '0123456789' : pattern[i];
         const candidates = Array.from(allowed, (ch) => ({ ch, cost: score(glyph, ch, templates, capHeight) }))
             .sort((a, b) => a.cost - b.cost);
@@ -151,7 +152,7 @@ function match(glyphs, pattern, templates, capHeight) {
         cost += pick.cost;
         text += pick.ch;
     }
-    return { text, cost: cost / pattern.length };
+    return { text, cost: cost / Math.max(1, pattern.replace(/\?/g, '').length) };
 }
 
 const TIMES = ['##:##', '#:##'];
@@ -177,7 +178,10 @@ function candidates(glyphs, layout, templates) {
         TIMES.forEach((t) => tryPattern([t, 'arrival']));
     } else {
         for (const duration of DURATIONS) for (const distance of DISTANCES) for (const unit of ['km', 'mi', 'm']) {
-            if (layout === 'trip') tryPattern([duration, '·', distance, unit]);
+            if (layout === 'trip') {
+                tryPattern([duration, '·', distance, unit]);
+                if (unit === 'm') tryPattern([duration, '·', distance, 'm', '????']);       // 0.7.0: "710 meter"
+            }
             else for (const t of TIMES) tryPattern([t, 'ETA', duration, distance, unit]);
         }
     }
@@ -332,69 +336,116 @@ function readFork(frame, width, height, rect) {
         ranks[1].route + ranks[1].both - ranks[0].route - ranks[0].both >= 0.20 ? ranks[0].kind : null;
 }
 
-function readLanes(frame, width, height, layout) {
-    // A verified fullscreen Waze instruction card is required. The Dashboard
-    // has a different footer. Search the final row of the black card only.
-    if (layout !== 'fullscreen') return null;
+/*
+ * 0.7.0: lanes and the "then" arrow on this iPhone's fullscreen turn card (Nathan's screens, 6 Dec 2026). The card is
+ * black from the top; the distance, a road row, the lane row (arrows with small ticks between them, the lane to take
+ * white, the others grey) and, under a thin line, an optional "then" row with the next arrow right (or left) in it.
+ * Arrows are told apart by where their top sits against their foot, so no templates are needed.
+ */
+function cardBlocks(frame, width, height, minimum, x0, x1, y0, y1) {
     const sx = width / 1280, sy = height / 480;
-    const pixel = (x, y) => (Math.round(y * sy) * width + Math.round(x * sx)) * 4;
-    const neutral = (i, minimum) => {
-        const lo = Math.min(frame[i], frame[i + 1], frame[i + 2]);
-        return lo >= minimum && Math.max(frame[i], frame[i + 1], frame[i + 2]) - lo <= 48;
+    const ink = (x, y) => {
+        const i = (y * width + x) * 4;
+        const lo = Math.min(frame[i], frame[i + 1], frame[i + 2]), hi = Math.max(frame[i], frame[i + 1], frame[i + 2]);
+        return lo >= minimum && hi - lo <= 48;
     };
-    let base = 105;
-    for (let y = base; y < 208; y++) {
-        const darkSamples = [118, 153, 193, 234, 273, 313, 353, 393, 419].filter(x => {
-            const i = pixel(x, y);
-            return Math.max(frame[i], frame[i + 1], frame[i + 2]) < 48;
-        });
-        if (darkSamples.length >= 8) base = y;
-        else if (y - base > 6) break;
-    }
-    if (base < 142) return null;
-    const ink = y => {
-        let count = 0;
-        for (let x = 110; x < 423; x++) count += +neutral(pixel(x, y), 65);
-        return count >= 4;
-    };
-    let bottom = base - 3;
-    while (bottom > base - 26 && !ink(bottom)) bottom--;
-    if (bottom <= base - 26) return null;
-    let top = bottom;
-    while (top > bottom - 37 && ink(top)) top--;
-    if (bottom - top < 12 || bottom - top > 36 || top < 104) return null;
-    const left = 110;
-    const glyphs = line(frame, width, height, [left, top + 1, 423, bottom + 1], 65);
-    if (glyphs.length < 2 || glyphs.length > 6) return null;
-    const h = Math.max(...glyphs.map(glyph => glyph.height));
-    const gap = glyphs.slice(1).map((glyph, index) => glyph.start - glyphs[index].end);
-    if (gap.some(n => n < 3 * sx || n > h * 2) || glyphs.some(glyph =>
-        glyph.height < h * 0.74 || glyph.aspect < 0.25 || glyph.aspect > 1.15)) return null;
-    const lanes = [];
-    for (const glyph of glyphs) {
-        const ranks = Object.keys(LANE_SHAPES).map(kind => ({
-            kind, cost: shapeCost(glyph, LANE_SHAPES[kind]),
-        })).sort((a, b) => a.cost - b.cost);
-        const best = ranks[0];
-        if (best.cost > 0.22 || ranks[1].cost - best.cost < 0.032) return null;
-        const combo = best.kind.startsWith('straight-');
-        let stem = 0, side = 0;
-        for (let i = glyph.start; i < glyph.end; i++) {
-            const x = Math.round(left * sx) + i, relativeX = (i - glyph.start) / (glyph.end - glyph.start);
-            const split = best.kind === 'straight-left' ? relativeX > 0.58 : relativeX < 0.42;
-            const y0 = Math.round((top + 1) * sy) + glyph.top;
-            for (let y = y0; y < y0 + glyph.height; y++) {
-                if (!neutral((y * width + x) * 4, 172)) continue;
-                if (!combo || split && y < y0 + glyph.height * 0.30) stem++;
-                else if (!split && y >= y0 + glyph.height * 0.21) side++;
-            }
-        }
-        const minimum = 6 * sx * sy;
-        lanes.push({ kind: best.kind, active: stem >= minimum, branch: side >= minimum });
-    }
-    return lanes.some(lane => lane.active || lane.branch) ? lanes : null;
+    return { ink, left: Math.round(x0 * sx), right: Math.round(x1 * sx), top: Math.round(y0 * sy), bottom: Math.round(y1 * sy) };
 }
 
+/** Runs of rows with ink in an area: [{ y0, y1 }]. */
+function rowsOf(a) {
+    const out = [];
+    let start = -1;
+    for (let y = a.top; y <= a.bottom; y++) {
+        let n = 0;
+        if (y < a.bottom) for (let x = a.left; x < a.right; x++) n += +a.ink(x, y);
+        if (n >= 2) { if (start < 0) start = y; } else if (start >= 0) { out.push({ y0: start, y1: y }); start = -1; }
+    }
+    return out;
+}
+
+/** Glyph boxes of a row: columns with ink, with their own top and bottom. */
+function boxesOf(a, row) {
+    const out = [];
+    let start = -1;
+    for (let x = a.left; x <= a.right; x++) {
+        let any = false;
+        if (x < a.right) for (let y = row.y0; y < row.y1; y++) if (a.ink(x, y)) { any = true; break; }
+        if (any) { if (start < 0) start = x; continue; }
+        if (start < 0) continue;
+        let top = row.y1, bottom = row.y0;
+        for (let y = row.y0; y < row.y1; y++) for (let i = start; i < x; i++) if (a.ink(i, y)) { top = Math.min(top, y); bottom = Math.max(bottom, y + 1); break; }
+        out.push({ x0: start, x1: x, y0: top, y1: bottom });
+        start = -1;
+    }
+    return out;
+}
+
+/** 'left' | 'right' | 'straight' for an arrow glyph, and how bright it is. */
+function arrowOf(frame, width, a, g) {
+    const centre = (y0, y1) => {
+        let sum = 0, n = 0;
+        for (let y = y0; y < y1; y++) for (let x = g.x0; x < g.x1; x++) if (a.ink(x, y)) { sum += x; n++; }
+        return n ? sum / n : null;
+    };
+    const h = g.y1 - g.y0, w = g.x1 - g.x0;
+    const head = centre(g.y0, g.y0 + Math.round(h * 0.45)), foot = centre(g.y0 + Math.round(h * 0.7), g.y1);
+    if (head === null || foot === null) return null;
+    const lean = (head - foot) / w;
+    let sum = 0, n = 0;
+    for (let y = g.y0; y < g.y1; y++) for (let x = g.x0; x < g.x1; x++) if (a.ink(x, y)) { sum += frame[(y * width + x) * 4 + 1]; n++; }
+    return { kind: lean > 0.16 ? 'right' : lean < -0.16 ? 'left' : 'straight', bright: n ? sum / n : 0 };
+}
+
+/** The lane row of the card, [{ kind, active, branch: false }], or null. */
+function readLanes(frame, width, height, layout) {
+    if (layout !== 'fullscreen') return null;
+    const sy = height / 480, sx = width / 1280;
+    const a = cardBlocks(frame, width, height, 75, 122, 530, 96, 260);
+    for (const row of rowsOf(a)) {
+        const h = (row.y1 - row.y0) / sy;
+        if (h < 22 || h > 44) continue;
+        const boxes = boxesOf(a, row);
+        const arrows = boxes.filter(g => g.y1 - g.y0 >= (row.y1 - row.y0) * 0.75 && g.x1 - g.x0 <= 34 * sx && g.x1 - g.x0 >= 7 * sx);
+        const ticks = boxes.filter(g => g.y1 - g.y0 < (row.y1 - row.y0) * 0.6 && g.x1 - g.x0 < 6 * sx);
+        // a lane row: 2 to 6 arrows, nothing else wide in it, a tick between neighbours
+        if (arrows.length < 2 || arrows.length > 6 || arrows.length + ticks.length !== boxes.length) continue;
+        const between = arrows.slice(1).every((g, i) => ticks.some(t => t.x0 >= arrows[i].x1 && t.x1 <= g.x0) || g.x0 - arrows[i].x1 >= 28 * sx);
+        if (!between) continue;
+        const lanes = arrows.map(g => arrowOf(frame, width, a, g));
+        if (lanes.some(l => !l)) continue;
+        const brightest = Math.max(...lanes.map(l => l.bright));
+        if (brightest < 200) continue;                         // no lane marked: not trusted
+        return lanes.map(l => ({ kind: l.kind, active: l.bright >= brightest - 35, branch: false }));
+    }
+    return null;
+}
+
+/** The arrow of the "then" row under the card's thin line: 'left' | 'right' | 'straight', or null. */
+function readThen(frame, width, height, layout) {
+    if (layout !== 'fullscreen') return null;
+    const sx = width / 1280, sy = height / 480;
+    // the line: a grey row across the card
+    const grey = (y) => [180, 260, 340, 420, 500].every(x => {
+        const i = (Math.round(y * sy) * width + Math.round(x * sx)) * 4, v = frame[i + 1];
+        return v >= 35 && v <= 110 && Math.abs(frame[i] - v) <= 20;
+    });
+    let line0 = -1;
+    for (let y = 180; y < 250; y += 0.67) if (grey(y)) { line0 = y; break; }
+    if (line0 < 0) return null;
+    const arrowIn = (x0, x1) => {
+        const a = cardBlocks(frame, width, height, 170, x0, x1, line0 + 5, line0 + 42);
+        const rows = rowsOf(a);
+        if (!rows.length) return null;
+        const boxes = boxesOf(a, { y0: rows[0].y0, y1: rows[rows.length - 1].y1 });
+        if (boxes.length !== 1) return null;
+        const g = boxes[0], w = (g.x1 - g.x0) / sx, h = (g.y1 - g.y0) / sy;
+        if (w < 8 || w > 30 || h < 16 || h > 36) return null;
+        const read = arrowOf(frame, width, a, g);
+        return read && read.kind;
+    };
+    return arrowIn(478, 530) || arrowIn(122, 160);
+}
 
 // 0.5.2: while Waze shows its top buttons (bookmark, search, Stop) the fullscreen card sits about 130 px lower (its top
 // edge at 145 instead of 15). The shift, in reference pixels: the card's black top edge found on three columns.
@@ -459,6 +510,7 @@ function readTurn(frame, width, height, templates, layout) {
     if (exit === 0) return null;
     const fork = exit === null ? readFork(frame, width, height, areas[0]) : null;
     const lanes = exit === null ? readLanes(frame, width, height, layout) : null;
+    const then = readThen(frame, width, height, layout);
     for (const threshold of TURN_THRESHOLDS) {
         let kind = fork || 'roundabout';
         if (exit === null && !fork) {
@@ -478,6 +530,7 @@ function readTurn(frame, width, height, templates, layout) {
             const turn = { kind, distance };
             if (exit !== null) turn.exit = exit;
             if (lanes) turn.lanes = lanes;
+            if (then) turn.then = then;
             return turn;
         }
     }

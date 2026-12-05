@@ -712,3 +712,7 @@ Patch button blindly, it would write the tool's default over these values.
   too (the missing letters as wildcards). The turn card grew a lane row and a "then" row (`cards.drawTurn`, 160 x 94,
   only as tall as needed). Only fullscreen: split-screen lanes / then are not read. Fixtures: `test/waze-eta-reader/crops`
   `full-lanes-*` (road names painted out).
+- Reader 0.7.1 / Bier Waze 0.3.1: split screen reads lanes and "then" too, calibrated on the 32 split frames of 1 Dec
+  (all lane rows and the one "then" correct; the 52 full-screen frames' rows checked by eye on a sample). The frames are
+  in `../split screen.tar` and `../Full screen .tar` (outside the repo, they show the map). Also fixed: an area ending
+  before it started crashed `line()` (a centred split card). Not tried on the car.

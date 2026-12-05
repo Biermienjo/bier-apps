@@ -35,6 +35,15 @@ for (const [name, lanes, then] of [['full-lanes-then-right', 'l s s r*', 'right'
     assert.strictEqual(t.then, then, name + ': then');
 }
 console.log('ok   lanes and the then arrow');
+// 0.7.1: the split-screen card (frames of 1 Dec 2026; road names painted out)
+for (const [name, lanes, then] of [['split-then-right', null, 'right'], ['split-lanes-straight', 'l s* r', undefined],
+    ['split-lanes-right', 's s s r* r', undefined], ['split-lanes-two', 's s r* r*', undefined]]) {
+    const t = readTurn(frame([name]), 1920, 720, templates, 'dashboard');
+    assert.ok(t, name + ': read');
+    assert.strictEqual(t.lanes ? lanesOf(t) : null, lanes, name);
+    assert.strictEqual(t.then, then, name + ': then');
+}
+console.log('ok   split screen: lanes and the then arrow');
 // the limit: 90 was never read (the atlas' 9 did not fit Waze's narrow digits); the sign sits lower with Waze's top buttons
 assert.strictEqual(limit(['full-sign-90'], 'fullscreen'), 90);
 assert.strictEqual(limit(['full-sign-120'], 'fullscreen'), 120);

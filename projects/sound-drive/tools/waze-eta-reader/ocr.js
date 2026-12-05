@@ -97,6 +97,7 @@ function model(fonts) {
 function line(frame, width, height, rect, threshold, dark = false) {
     const [left, top, right, bottom] = rect.map((n, i) => Math.round(n * (i % 2 ? height / 480 : width / 1280)));
     const regionWidth = right - left, regionHeight = bottom - top;
+    if (!(regionWidth > 0 && regionHeight > 0)) return [];      // 0.7.1: an area that ends before it starts crashed the read
     const mask = new Uint8Array(regionWidth * regionHeight);
     const columns = new Uint8Array(regionWidth);
     for (let y = 0; y < regionHeight; y++) for (let x = 0; x < regionWidth; x++) {
@@ -341,7 +342,11 @@ function readFork(frame, width, height, rect) {
  * black from the top; the distance, a road row, the lane row (arrows with small ticks between them, the lane to take
  * white, the others grey) and, under a thin line, an optional "then" row with the next arrow right (or left) in it.
  * Arrows are told apart by where their top sits against their foot, so no templates are needed.
+ * 0.7.1: the split-screen card too (frames of 1 Dec 2026): its lane row and "then" row are a lighter band at the
+ * card's foot (brownish, so ink needs to be brighter there), the "then" arrow at the right.
  */
+// where lanes are looked for, per layout (reference pixels), and how bright ink must be
+const LANE_AREA = { fullscreen: [122, 530, 96, 260, 75], dashboard: [805, 1265, 96, 300, 118] };
 function cardBlocks(frame, width, height, minimum, x0, x1, y0, y1) {
     const sx = width / 1280, sy = height / 480;
     const ink = (x, y) => {
@@ -399,9 +404,10 @@ function arrowOf(frame, width, a, g) {
 
 /** The lane row of the card, [{ kind, active, branch: false }], or null. */
 function readLanes(frame, width, height, layout) {
-    if (layout !== 'fullscreen') return null;
+    const area = LANE_AREA[layout];
+    if (!area) return null;
     const sy = height / 480, sx = width / 1280;
-    const a = cardBlocks(frame, width, height, 75, 122, 530, 96, 260);
+    const a = cardBlocks(frame, width, height, area[4], area[0], area[1], area[2], area[3]);
     for (const row of rowsOf(a)) {
         const h = (row.y1 - row.y0) / sy;
         if (h < 22 || h > 44) continue;
@@ -423,8 +429,31 @@ function readLanes(frame, width, height, layout) {
 
 /** The arrow of the "then" row under the card's thin line: 'left' | 'right' | 'straight', or null. */
 function readThen(frame, width, height, layout) {
-    if (layout !== 'fullscreen') return null;
     const sx = width / 1280, sy = height / 480;
+    const arrowAt = (x0, x1, y0, y1) => {
+        const a = cardBlocks(frame, width, height, 190, x0, x1, y0, y1);
+        for (const row of rowsOf(a)) {
+            const boxes = boxesOf(a, row);
+            if (boxes.length !== 1) continue;
+            const g = boxes[0], w = (g.x1 - g.x0) / sx, h = (g.y1 - g.y0) / sy;
+            if (w < 8 || w > 36 || h < 18 || h > 38) continue;
+            const read = arrowOf(frame, width, a, g);
+            if (read) return { kind: read.kind, row: { y0: g.y0, y1: g.y1 } };
+        }
+        return null;
+    };
+    if (layout === 'dashboard') {
+        // the word "then" at the left of the same row, the arrow at the right
+        const found = arrowAt(1188, 1266, 150, 300);
+        if (!found) return null;
+        const word = cardBlocks(frame, width, height, 190, 815, 900, 0, 0);
+        word.top = found.row.y0; word.bottom = found.row.y1;
+        const letters = boxesOf(word, found.row);
+        if (letters.length < 2) return null;
+        const span = (letters[letters.length - 1].x1 - letters[0].x0) / sx, tall = Math.max(...letters.map(l => l.y1 - l.y0)) / sy;
+        return span >= 18 && span <= 60 && tall <= 22 ? found.kind : null;
+    }
+    if (layout !== 'fullscreen') return null;
     // the line: a grey row across the card
     const grey = (y) => [180, 260, 340, 420, 500].every(x => {
         const i = (Math.round(y * sy) * width + Math.round(x * sx)) * 4, v = frame[i + 1];

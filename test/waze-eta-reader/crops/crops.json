@@ -18,5 +18,9 @@
   "full-eta-hours": [158, 543, 648, 165],
   "full-lanes-then-right": [176, 16, 654, 364],
   "full-lanes-then-left": [176, 16, 654, 364],
-  "full-lanes-no-then": [176, 16, 654, 364]
+  "full-lanes-no-then": [176, 16, 654, 364],
+  "split-then-right": [1196, 40, 714, 320],
+  "split-lanes-straight": [1196, 40, 714, 320],
+  "split-lanes-right": [1196, 40, 714, 320],
+  "split-lanes-two": [1196, 40, 714, 320]
 }

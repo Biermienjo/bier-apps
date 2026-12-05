@@ -45,13 +45,6 @@ const TURN_TTL = 6500, READ_ETA_TTL = 120000, LIMIT_TTL = 5500;
 const CARPLAY_ETA_MS = 300000;          // CarPlay sends the arrival when it changes: a reading counts this long
 const PGUIDE = 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding';
 const CARPLAY = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
-// 0.2.3 probe: the car's own guidance data, never looked at before: do a phone's turns arrive there?
-const GUIDANCE = 'de.bmw.infotainment.navigation.guiding.Guidance';
-const EVENTS = 'de.bmw.infotainment.navigation.guiding.GuidanceEventList';
-const EVENTS_EVERY_MS = 3000;
-const EVENTS_QUERY = { viewConfigs: [{ viewport: { startPoint: { anchorPoint: { standardReferencePoint: 'CCP' }, offsets: [] },
-    maxElementCount: 10, endPoints: [], includedTypes: ['INCLUDE_ACTIVE_MANEUVERS', 'INCLUDE_ALONG_MAIN_ROAD', 'INCLUDE_DESTINATIONS'] },
-    options: [], minimumUpdateIntervalMs: 1000, segmentItemRasterLength: 100 }] };
 
 const EXAMPLE_MS = 180000;              // example cards switch themselves off
 const EXAMPLE = { eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'right', distance: '300 m' }, limit: 50 };
@@ -210,27 +203,6 @@ function background({ app, settings, signals, log }) {
     }, 5000);
 
     const watches = [];
-    // the maneuver list, asked every few seconds while in READY; logged when what it holds changes
-    let eventsProxy = null, eventsBusy = false;
-    async function askEvents() {
-        if (eventsBusy || !ready || stopped || !signals.proxy || !signals.call) return;
-        eventsBusy = true;
-        try {
-            if (!eventsProxy) eventsProxy = await signals.proxy(EVENTS, 'Main_Instance');
-            const reply = await signals.call(eventsProxy, 'queryContent', EVENTS_QUERY, 1800);
-            const view = reply && Array.isArray(reply.viewContent) ? reply.viewContent[0] : null;
-            const list = view && Array.isArray(view.eventsInView) ? view.eventsInView : [];
-            probe('events', { count: list.length, first: list.slice(0, 2) }, 10000);
-        } catch (error) {
-            probe('events error', String(error && error.message || error).slice(0, 160), 60000);
-        } finally { eventsBusy = false; }
-    }
-    const eventsTimer = setInterval(askEvents, EVENTS_EVERY_MS);
-    watches.push(watchRetry(signals, GUIDANCE, 'Main_Instance', {
-        guidanceState: (v) => probe('guidance state', v, 5000),
-        guidingProvider: (v) => probe('guidance provider', v, 5000),
-        nextIntersection: (v) => probe('guidance nextIntersection', v, 10000),
-    }, log, { pollMs: 15000, poll: () => ready }));
     watches.push(watchRetry(signals, 'de.bmw.infrastructure.VehicleCondition', '1', {
         VehicleCondition: (v) => {
             ready = conditionOf(v && v.statusConditionVehicle) === 10;
@@ -266,7 +238,7 @@ function background({ app, settings, signals, log }) {
     settings.onChange(tick);
     app.on('shutdown', () => {
         stopped = true;
-        clearInterval(timer); clearInterval(eventsTimer); clearTimeout(exampleTimer); close();
+        clearInterval(timer); clearTimeout(exampleTimer); close();
         if (!pending && leased) request('stop').catch(() => {});
         watches.forEach((w) => w.stop());
     });

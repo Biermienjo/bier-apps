@@ -699,3 +699,7 @@ Patch button blindly, it would write the tool's default over these values.
   logged on change as "carplay events / guidance ...". Test: a Waze route with Spotify on the CarPlay screen. If empty,
   the turn without Waze on screen is a closed matter. Read:
   `grep -e "carplay events" -e "carplay guidance" /var/opt/public/oap/oap_*/data/bier_waze.log | tail -n 30`.
+- Result of the 0.2.3 probe (car, 5 Dec 2026): during a Waze CarPlay route the car's `Guidance` says INACTIVE, provider
+  NONE, an empty nextIntersection, and `GuidanceEventList` holds 0 events. With ProjectedModeGuiding empty too, every
+  known channel is measured: Waze's turns and limit exist only on the CarPlay screen. Closed; don't reopen without a
+  new lead (e.g. Waze itself starting to send CarPlay route guidance). 0.2.4 takes the probe out again.

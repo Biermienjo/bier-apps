@@ -694,3 +694,8 @@ Patch button blindly, it would write the tool's default over these values.
   draws only the map). BMW's music player went away when the first card appeared: a layer on the `panel` target takes
   BMW's own boxes. Bier Waze 0.2.2 draws the cluster cards on the `map` target (the map window, panel 416,120
   1088 x 480); saved places stay in panel pixels, kept inside the window. Not tried on the car.
+- Bier Waze 0.2.3 probe (not yet run on the car): the one data path not measured. In READY it asks
+  `GuidanceEventList.queryContent` every 3 s and watches `Guidance` (guidanceState, guidingProvider, nextIntersection);
+  logged on change as "carplay events / guidance ...". Test: a Waze route with Spotify on the CarPlay screen. If empty,
+  the turn without Waze on screen is a closed matter. Read:
+  `grep -e "carplay events" -e "carplay guidance" /var/opt/public/oap/oap_*/data/bier_waze.log | tail -n 30`.

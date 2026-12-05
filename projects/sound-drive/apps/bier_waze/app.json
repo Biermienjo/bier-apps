@@ -2,7 +2,7 @@
   "id": "bier_waze",
   "title": "Bier Waze",
   "description": "Waze on the cluster with the arrival, the next turn and the speed limit, on the cluster and the HUD. BMW's own speed and music player stay. One app, almost no settings.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",
@@ -22,6 +22,18 @@
       "waypoints": "rs",
       "currentLaneGuiding": "rs",
       "currentRoad": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.Guidance": {
+      "_optional": "probe: whether a phone's turns reach the car's own navigation data (logged only)",
+      "_instances": "Main_Instance",
+      "guidanceState": "rs",
+      "guidingProvider": "rs",
+      "nextIntersection": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
+      "_optional": "probe: the car's list of coming maneuvers (logged only)",
+      "_instances": "Main_Instance",
+      "_methods": ["queryContent"]
     },
     "de.bmw.infotainment.a4a.carplay.CarPlayManager": {
       "_optional": "whether CarPlay guides a route",

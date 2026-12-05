@@ -54,7 +54,8 @@ const values = {}; spec.settings.forEach((s) => { values[s.key] = s.default; });
 const changed = [];
 const settings = { get: (k) => values[k], set: (k, v) => { values[k] = v; changed.forEach((f) => f()); }, onChange: (f) => changed.push(f) };
 const hooks = {};
-const signals = { watch: (iface, inst, h) => { hooks[iface.split('.').pop()] = h; return Promise.resolve({ proxy: null, shutdown() {} }); } };
+const signals = { watch: (iface, inst, h) => { hooks[iface.split('.').pop()] = h; return Promise.resolve({ proxy: null, shutdown() {} }); },
+    proxy: () => Promise.resolve({}), call: () => Promise.resolve({ viewContent: [{ eventsInView: [{ kind: 'TURN', distance: 300 }] }] }) };
 const logs = [];
 const events = new EventEmitter();
 const bg = app.background({ app: events, settings, signals, log: { info: (m) => logs.push(m), warn() {}, error: assert.fail } });
@@ -142,6 +143,11 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     await wait(100);
     assert.strictEqual(Object.keys(layers).length, 0, 'example off: gone');
     console.log('ok   0.2.0: move, resize, reset per card; example cards without READY');
+    // 0.2.3 probe: the car's maneuver list is asked in READY and logged
+    hooks.VehicleCondition.VehicleCondition({ statusConditionVehicle: 10 });
+    await wait(3300);
+    assert.ok(logs.some((l) => /^carplay events: \{"count":1/.test(l)), 'the maneuver list is logged: ' + logs.filter((l) => /events/.test(l)));
+    console.log('ok   0.2.3: the maneuver list probe');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

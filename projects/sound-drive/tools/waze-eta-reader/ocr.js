@@ -4,7 +4,8 @@ const WIDTH = 12, HEIGHT = 16;
 const GLYPHS = '0123456789:,.·ETAarrivalhdminokms';
 const AREAS = {
     dashboard: [[284, 414, 680, 452]],
-    fullscreen: [[120, 386, 330, 423], [120, 427, 310, 460]],
+    // 0.6.1: the trip row reaches further right with hours ("1:24 hr · 127 km" ends near x 310)
+    fullscreen: [[120, 386, 330, 423], [120, 427, 345, 460]],
 };
 const TURNS = {
     dashboard: [[826, 74, 878, 130], [892, 76, 1080, 126]],
@@ -154,7 +155,8 @@ function match(glyphs, pattern, templates, capHeight) {
 }
 
 const TIMES = ['##:##', '#:##'];
-const DURATIONS = ['#min', '##min', '###min', '#h', '##h', '#h#min', '#h##min', '##h##min'];
+// 0.6.1: Waze writes an hour and more as "1:24 hr"
+const DURATIONS = ['#min', '##min', '###min', '#h', '##h', '#h#min', '#h##min', '##h##min', '#:##hr', '##:##hr'];
 const DISTANCES = ['#', '##', '###', '####', '#.#', '##.#', '###.#', '#,##', '#,#', '##,#', '###,#'];
 
 function candidates(glyphs, layout, templates) {

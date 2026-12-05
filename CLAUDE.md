@@ -684,3 +684,7 @@ Patch button blindly, it would write the tool's default over these values.
   screen closes). Still open: the arrival (CarPlay's waypoints came empty; ask for the "arrival ..." log lines taken in
   READY with a route), and the cluster size test (1088x480 via `tex_size` in `current/waze-on-cluster.conf` plus Bier
   Map's Patch button, back by restoring the file and patching again; first ask whether Bier Map shows a Patch button).
+- Arrival found (Reader 0.6.1, Bier Waze 0.2.1, 5 Dec 2026): on Nathan's screen the full-screen ETA card reads
+  "17:56 arrival / 1:24 hr · 127 km". The reader knew no "h:mm hr" duration and its trip row box (to x 310) cut the
+  longer line; now `#:##hr` / `##:##hr` and x 345. Checked on his screenshot and on a crop of the card only
+  (`test/waze-eta-reader/crops`). Trips of an hour or more never had an arrival before this.

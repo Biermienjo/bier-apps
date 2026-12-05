@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { model, readSpeedLimit, readTurn } = require('../../projects/sound-drive/tools/waze-eta-reader/ocr');
+const { model, readSpeedLimit, readTurn, readEta } = require('../../projects/sound-drive/tools/waze-eta-reader/ocr');
 const templates = model([require('../../projects/sound-drive/tools/waze-eta-reader/eta-atlas.json')]);
 const dir = path.join(__dirname, 'crops'), place = JSON.parse(fs.readFileSync(path.join(dir, 'crops.json'), 'utf8'));
 
@@ -22,6 +22,10 @@ function frame(names) {
 const limit = (names, layout) => readSpeedLimit(frame(names), 1920, 720, templates, layout);
 const turn = (names, layout) => readTurn(frame(names), 1920, 720, templates, layout);
 
+// 0.6.1: an hour and more ("1:24 hr · 127 km", Nathan's screen, 5 Dec 2026) was never read: no arrival
+const eta = readEta(frame(['full-eta-hours']), 1920, 720, templates);
+assert.deepStrictEqual(eta && [eta.arrival, eta.duration, eta.distance, eta.layout], ['17:56', '1:24 hr', '127 km', 'fullscreen']);
+console.log('ok   arrival with a duration of an hour and more');
 // the limit: 90 was never read (the atlas' 9 did not fit Waze's narrow digits); the sign sits lower with Waze's top buttons
 assert.strictEqual(limit(['full-sign-90'], 'fullscreen'), 90);
 assert.strictEqual(limit(['full-sign-120'], 'fullscreen'), 120);

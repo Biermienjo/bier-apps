@@ -703,3 +703,6 @@ Patch button blindly, it would write the tool's default over these values.
   NONE, an empty nextIntersection, and `GuidanceEventList` holds 0 events. With ProjectedModeGuiding empty too, every
   known channel is measured: Waze's turns and limit exist only on the CarPlay screen. Closed; don't reopen without a
   new lead (e.g. Waze itself starting to send CarPlay route guidance). 0.2.4 takes the probe out again.
+- Bier Waze 0.2.5 (car, 6 Dec 2026: above 10 km the cluster's turn distance kept falling back): Waze shows whole km
+  there ("42 km" until "41 km"), and the countdown treated a reading as exact to 100 m. Its tolerance now follows the
+  text (km without decimal 1000 m, with decimal 100 m, metres 10 m). Not tried on the car.

@@ -6,7 +6,9 @@
  *
  * A reading is taken as "this far at the moment the picture was taken", and the distance driven since then (the speed
  * added up, Odometer) is taken off it, every step. A new reading corrects it; one within Waze's own rounding of the
- * estimate is not a correction (Waze shows metres in tens, kilometres in tenths), so the count does not jump.
+ * estimate is not a correction (Waze shows metres in tens, kilometres in tenths, and from 10 km whole kilometres), so
+ * the count does not jump. Bier Waze 0.2.5: before, "42 km" was taken as exact to 0.1 km, so the count kept falling
+ * back to 42.
  */
 
 /** "160 m", "1,2 km", "0 m" -> metres, or null. Miles are not counted down (shown as read). */
@@ -78,7 +80,8 @@ class Countdown {
             // what this reading says now, against what the count says now
             const est = this.base.meters - (odo.now() - this.base.odo);
             const read = meters - (odo.now() - atOdo);
-            const step = meters >= 1000 ? 100 : 10;
+            // what the text can tell: "42 km" is only good to a kilometre, "4,2 km" to 100 m, "420 m" to 10 m
+            const step = /km/.test(text) ? (/[.,]\d/.test(text) ? 100 : 1000) : 10;
             // within Waze's rounding (and not going up): the count is the better one, keep it
             if (Math.abs(read - est) <= step && read >= est - step) return;
         }

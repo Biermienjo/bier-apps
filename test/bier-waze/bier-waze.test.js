@@ -17,6 +17,25 @@ assert.strictEqual(decodeWaypoints([{ travelTime: 0, formattedDistance: { rawDis
 assert.strictEqual(decodeWaypoints([{ travelTime: 4294967295, estimatedArrivalTime: { time: { hour: 24, minute: 1 } } }]), null, 'invalid values');
 assert.strictEqual(decodeWaypoints(null), null);
 console.log('ok   CarPlay waypoints -> arrival, time and distance left');
+{
+    // 0.2.5 (Nathan): from 10 km Waze shows whole kilometres: "42 km" read again must not undo the count
+    const { Odometer, Countdown } = require(APP + '/countdown');
+    const odo = new Odometer(), c = new Countdown();
+    let t = 1000;
+    odo.add(t, 108);                                       // 30 m a second
+    c.feed('straight', '42 km', t, odo);
+    const seen = [];
+    for (let i = 1; i <= 60; i++) {                        // a minute, 1,8 km
+        t += 1000; odo.add(t, 108);
+        c.feed('straight', i < 20 ? '42 km' : i < 53 ? '41 km' : '40 km', t, odo);
+        seen.push(Number(c.value(odo).replace(' km', '').replace(',', '.')));
+    }
+    assert.ok(seen.every((v, i) => !i || v <= seen[i - 1]), 'never back up: ' + seen.join(' '));
+    assert.strictEqual(seen[9], 41.7); assert.strictEqual(seen[59], 40.2);
+    c.feed('straight', '55 km', t + 1000, odo);
+    assert.strictEqual(c.value(odo), '55,0 km', 'a reroute still counts');
+    console.log('ok   whole kilometres: counted down between Waze\'s steps');
+}
 
 let answer = { code: 'hidden' };
 const asked = [];

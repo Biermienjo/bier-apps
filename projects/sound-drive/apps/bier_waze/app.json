@@ -2,7 +2,7 @@
   "id": "bier_waze",
   "title": "Bier Waze",
   "description": "Waze on the cluster with the arrival, the next turn and the speed limit, on the cluster and the HUD. BMW's own speed and music player stay. One app, almost no settings.",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",

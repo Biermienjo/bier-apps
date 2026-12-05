@@ -659,3 +659,9 @@ repeatedly unless the car is in READY or the driver just did something. Not trie
   heated, and smoothly once Comfort had let go; so D710 does report the button on his car): the first press now switches
   Comfort's heating off and hands the seat back (no more stepping down through the app); the button is read every
   comfort tick (~250 ms, was 1 s) while heating. Not tried on the car.
+- Bier Comfort 0.6.4 (car, 5 Dec 2026: getting out works every time; the seat came back only after a short absence, not
+  after more than a few minutes). Reproduced in a stand-in car: the head unit sleeps and the app starts again as Nathan
+  gets in, so the start (condition 8/10) or the brake came before the diagnostic link and `EasyExit` existed, and a
+  failed first link waited 30 s. Now a saved "out" is acted on for a car already READY when the link comes up, the link
+  is retried every 3 s while the seat is saved back, and the brake is watched for 2 minutes from the app's start.
+  Not tried on the car. If it still stays back: `grep "easy exit" /var/opt/public/oap/oap_*/data/scaune_calde_ro.log | tail -n 30`.

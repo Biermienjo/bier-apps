@@ -90,6 +90,9 @@ function createComfort(o) {
                         save: (v) => { if (v) memory.exit = v; else delete memory.exit; saveMemory(); },
                     } });
                 dsc = new DscBrake(link, { now });
+                // 0.6.4: the car started before the link was up (the head unit boots as the driver gets in): a saved
+                // "out" comes forward for that start too
+                if (condition === 8 || condition === 10) exit.condition(condition, undefined);
                 return true;
             }).catch((e) => { linkError = String(e && e.message || e); linking = null; return false; });
         }
@@ -270,7 +273,8 @@ function createComfort(o) {
             // 0.5.3: with easy exit on, the link is up and the driver's seat checked ahead (in READY), so a door
             // opening acts at once; a seat saved as "out" before a restart comes back on the brake
             if (settings.get('easyExit') === true) {
-                if (!link && t - linkTryAt >= 30000) { linkTryAt = t; ensure(); }
+                // 0.6.4: with the seat saved as back, tried every 3 s (the diagnostic link is late at a boot)
+                if (!link && t - linkTryAt >= (memory.exit && memory.exit.home !== undefined ? 3000 : 30000)) { linkTryAt = t; ensure(); }
                 if (link && condition === 10 && !movers.driver.info.ok && t - (prepareAt || -1e9) >= 30000) await prepareDriver();
             }
             // 0.5.4: the brake from the DSC while easy exit waits for it, or while the Exit page shows it; not while a seat

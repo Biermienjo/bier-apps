@@ -256,6 +256,7 @@ class EasyExit {
         if (Math.abs(this.now() - s.at) > SAVED_KEEP_MS) { try { this.store.save(this.lastHome !== null ? { lastHome: this.lastHome } : null); } catch (e) { /* kept */ } return; }
         this.home = s.home; this.outAt = s.outAt;
         this.state = 'out';
+        this.doorMovedAt = this.now();      // 0.6.4: the head unit just started: someone is at the car, watch the brake
         this.status = 'back (from before); brake or start brings it forward';
     }
 }

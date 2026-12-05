@@ -1,5 +1,5 @@
 'use strict';
-// Bier Comfort (0.5.9, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
+// Bier Comfort (0.6.4, was Bier Heat): moving, heating and easy exit against a stand-in seat module on a virtual clock.
 // From the repo root: node test/bier-comfort/bier-comfort.test.js
 const assert = require('assert');
 const path = require('path');
@@ -603,6 +603,29 @@ const mover = (w, standstill) => new SeatMover(w.link, 'driver', { now: w.now, s
         c2.release('driver');
         assert.strictEqual(await p2, 'released');
         assert.strictEqual(fresh.sent.filter((x) => x[1] === 0x2E && x[5] !== 0).length, 0, 'let go before it began: it never moves');
+    }
+    {
+        // 0.6.4, Nathan: after more than a few minutes away the seat did not come back. The head unit sleeps and starts
+        // again as he gets in: the start or the brake came before Bier Comfort had its diagnostic link
+        for (const [label, diagFails, first, at] of [
+            ['already READY when the app comes up', 0, (c) => { c.observeCondition(10); c.observeGear('P'); }, {}],
+            ['started before the link was up', 1, (c) => { c.observeCondition(5); c.observeGear('P'); c.observeDoor(true); }, { 4: (c) => c.observeCondition(10) }],
+            ['link not up on the first try, brake held 6 s', 1, (c) => { c.observeCondition(5); c.observeGear('P'); c.observeDoor(true); },
+                { 8: (c, w) => { w.brakeBar = 20; }, 32: (c, w) => { w.brakeBar = 0; } }]]) {
+            const w = world({ rate: 23, latency: 400, runOn: 150 });
+            const home = w.pos[0];
+            const mem = { exit: { home, outAt: home - 100, at: w.now() } };
+            w.pos[0] -= 100;
+            let tries = 0;
+            const vals = { auto: false, easyExit: true, easyExitCm: 5 };
+            const c = createComfort({ settings: { get: (k) => vals[k], set() {} }, log: quiet,
+                replyTo: require(path.join(__dirname, '../../projects/sound-drive/kit/runtime/diag')).replyTo,
+                makeDiag: async () => { if (tries++ < diagFails) throw new Error('not up yet'); return w.diag; },
+                marker: { load: () => false, save() {} }, memory: { load: () => JSON.parse(JSON.stringify(mem)), save() {} }, now: w.now, sleep: w.sleep });
+            first(c);
+            for (let i = 0; i < 160; i++) { await w.sleep(250); await c.tick(); if (at[i]) at[i](c, w); }
+            assert.ok(Math.abs(w.pos[0] - home) <= 15, label + ': back, ' + Math.round(w.pos[0] - home) + ' off; ' + c.snapshot().exit.status);
+        }
     }
     console.log('ok   comfort: cold-start heating as Bier Heat\'s rule, memories saved and recalled');
 })().catch((e) => { console.error(e); process.exit(1); });

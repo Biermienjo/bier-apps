@@ -34,7 +34,7 @@ class FakeRenderer extends EventEmitter {
     image(o) { const ref = ++refs; layers[ref] = o; return ref; }
     set() {} drop(ref) { delete layers[ref]; }
     close() { Object.keys(layers).forEach((k) => delete layers[k]); }
-    pixels() { return true; }
+    pixels(ref, areas, px) { if (layers[ref]) layers[ref].px = Buffer.from(px); return true; }
 }
 let app;
 const resolve = Module._resolveFilename, load = Module._load;
@@ -84,6 +84,16 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     assert.strictEqual(on('hud').length, 3, 'HUD: arrival, turn, limit');
     const sign = on('panel').find((l) => l.w === 64);
     assert.ok(sign && sign.x === 608 && sign.y === 134, 'the limit sign small, top left in Waze\'s window');
+    // 0.1.1: the limit is the sign alone (corners see-through: no card, no speed beside it), top right on the HUD
+    for (const target of ['panel', 'hud']) {
+        const l = on(target).find((x) => (target === 'panel' ? x.w === 64 : x.w === 56));
+        assert.ok(l && l.px, target + ': the sign is drawn');
+        const alpha = (x, y) => l.px[(y * l.iw + x) * 4 + 3];
+        assert.strictEqual(alpha(3, 3) + alpha(l.iw - 4, l.ih - 4), 0, target + ': nothing around the sign');
+        assert.ok(alpha(l.iw >> 1, l.ih >> 1) === 255, target + ': the sign in the middle');
+    }
+    const hudSign = on('hud').find((x) => x.w === 56);
+    assert.ok(hudSign.x > 500 && hudSign.y < 100, 'top right on the HUD: ' + hudSign.x + ',' + hudSign.y);
     const t0 = Date.now();
     await wait(1000);
     const drove = 72 / 3.6 * (Date.now() - t0 + 400) / 1000;

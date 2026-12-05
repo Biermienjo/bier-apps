@@ -673,3 +673,9 @@ edits too), `tex_size = 1632x720`, `map.state.conf` cluster = 1, hud = 1, hud_wi
 Waze still draws only the map in the cluster stream during a route: no ETA card, turn card or limit (Nathan). So the
 turn and limit stay a matter of reading the centre screen (Bier Waze). No other size was tried: don't press Bier Map's
 Patch button blindly, it would write the tool's default over these values.
+- Bier Waze 0.1.1 (car, 5 Dec 2026: limit and turn show, "my real speed" beside the limit, no arrival): `drawLimit`
+  honoured `signOnly` only on the upright card, so 0.1.0 drew the wide card with its speed box (Bier Route 0.8.8's
+  HUD had the same fault); now the sign alone on every shape. HUD limit moved top right (centre 600,90, 56 px; the old
+  place lay on BMW's HUD speed). The missing arrival is not explained: 0.1.1 logs "arrival <source>, reader <code>,
+  screen eta yes/no, carplay eta/no eta active=..." on each change. Ask for
+  `grep -e "arrival" -e "carplay" /var/opt/public/oap/oap_*/data/bier_waze.log | tail -n 30`.

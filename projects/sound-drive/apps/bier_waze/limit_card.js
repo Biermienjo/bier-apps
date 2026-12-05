@@ -66,6 +66,12 @@ function drawUpright(cv, part, value) {
 function drawLimit(part, value) {
     const cv = new ScaledCanvas(part.w, part.h, SCALE);
     cv.clear();
+    // Bier Waze 0.1.1: the sign alone on every card shape (0.1.0 drew the wide card with its speed box instead)
+    if (value.signOnly) {
+        drawSign(cv, part, value);
+        const only = cv.canvas.d;
+        return Buffer.from(only.buffer, only.byteOffset, only.byteLength);
+    }
     if (part.vertical) {
         drawUpright(cv, part, value);
         const px = cv.canvas.d;

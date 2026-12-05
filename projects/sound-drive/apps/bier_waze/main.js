@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Bier Waze (0.1.0) - one app for Waze on the cluster and the HUD (Nathan, 4 Dec 2026: Bier Cockpit and Bier Route
+ * Bier Waze (0.1.1) - one app for Waze on the cluster and the HUD (Nathan, 4 Dec 2026: Bier Cockpit and Bier Route
  * removed; one app, almost no settings, BMW's own speed and music player, from us only the arrival, the turn and the
  * limit). Built from Bier Route (metil31's Waze ETA iOS, MIT).
  *
@@ -47,7 +47,8 @@ const PARTS = [
     { id: 'limit_cluster', target: 'panel', w: speedCard.CARD_V.w, h: speedCard.CARD_V.h, limit: true, rect: { x: 608, y: 134, w: 64, h: 96 } },
     { id: 'eta_hud', target: 'hud', w: 230, h: 46, rect: at(220, 270, 230, 46, false) },
     { id: 'turn_hud', target: 'hud', w: 118, h: 44, turn: true, rect: at(415, 185, 118, 44, false) },
-    { id: 'limit_hud', target: 'hud', w: speedCard.CARD.w, h: speedCard.CARD.h, limit: true, rect: at(260, 330, speedCard.CARD.w, speedCard.CARD.h, false) },
+    // top right on the HUD (Nathan, 0.1.1); 0.1.0's place lay on BMW's own HUD speed
+    { id: 'limit_hud', target: 'hud', w: 56, h: 56, limit: true, rect: at(600, 90, 56, 56, false) },
 ];
 
 function request(command) {
@@ -73,7 +74,7 @@ function background({ app, settings, signals, log }) {
     const odo = new Odometer(), turnCount = new Countdown();
     let heldLimit = null, shown = {};
     // the arrival from CarPlay: the last decoded waypoints, and whether CarPlay says a route is being guided
-    let carplay = { eta: null, at: 0, active: null };
+    let carplay = { eta: null, at: 0, active: null }, lastWhy = '';
 
     const on = (part) => settings.get(part.target === 'hud' ? 'hud' : 'cluster') !== false;
     const want = () => ready && PARTS.some(on);
@@ -107,6 +108,10 @@ function background({ app, settings, signals, log }) {
         const now = Date.now();
         const c = current(now);
         shown = { eta: c.eta ? cards.etaLabel(c.eta) : null, etaSource: c.etaSource, turn: c.turn ? c.turn.distance : null, limit: c.limit };
+        // why there is or is not an arrival, in the log when it changes (0.1.1)
+        const why = 'arrival ' + (c.etaSource || 'none') + ', reader ' + (data.code || '-') + ', screen eta ' + (data.eta ? 'yes' : 'no') +
+            ', carplay ' + (carplay.eta ? 'eta' : 'no eta') + ' active=' + carplay.active;
+        if (ready && why !== lastWhy) { lastWhy = why; log.info(why); }
         const values = new Map();
         if (!stopped && ready) for (const part of PARTS) {
             if (!on(part)) continue;

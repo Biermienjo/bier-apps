@@ -32,7 +32,7 @@ let refs = 0;
 class FakeRenderer extends EventEmitter {
     connect() { this.targets = 'map:1088x480,panel:1920x720,hud:800x480'; setImmediate(() => this.emit('ready')); }
     image(o) { const ref = ++refs; layers[ref] = o; return ref; }
-    set() {} drop(ref) { delete layers[ref]; }
+    set(ref, o) { if (layers[ref]) Object.assign(layers[ref], o); } drop(ref) { delete layers[ref]; }
     close() { Object.keys(layers).forEach((k) => delete layers[k]); }
     pixels(ref, areas, px) { if (layers[ref]) layers[ref].px = Buffer.from(px); return true; }
 }
@@ -113,6 +113,34 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     assert.strictEqual(bg.snapshot().shown.turn, null);
     assert.strictEqual(bg.snapshot().shown.limit, 70, 'the limit is held a while (20 s)');
     console.log('ok   HUD switch, the route ending, the limit held');
+    // 0.2.0: every card moves and resizes on its own; example cards for setting up, also when not READY
+    const layout = require(APP + '/layout');
+    assert.deepStrictEqual(layout.rectOf(settings, layout.PARTS[2]), { x: 608, y: 134, w: 64, h: 96 }, 'defaults unchanged');
+    hooks.VehicleCondition.VehicleCondition({ statusConditionVehicle: 5 });
+    await wait(300);
+    assert.strictEqual(Object.keys(layers).length, 0, 'not READY: nothing');
+    settings.set('hud', true);
+    bg.setExample(true);
+    await wait(300);
+    assert.strictEqual(on('panel').length, 3, 'example: all three on the cluster');
+    assert.strictEqual(on('hud').length, 3, 'and on the HUD');
+    const limit = layout.PARTS.find((p) => p.id === 'limit_hud');
+    const before = on('hud').find((l) => l.w === 56);
+    const x0 = before.x, y0 = before.y;
+    layout.move(settings, limit, -1, 0); layout.move(settings, limit, 0, 1);
+    assert.strictEqual(before.x, x0 - 10, 'moved at once'); assert.strictEqual(before.y, y0 + 10);
+    layout.resize(settings, limit, 2);
+    assert.strictEqual(before.w, 67, 'resized: ' + before.w);
+    assert.strictEqual(values.limitClusterX, 640, 'the cluster card kept its own place');
+    layout.reset(settings, limit);
+    assert.deepStrictEqual([before.x, before.y, before.w], [x0, y0, 56], 'reset');
+    for (let i = 0; i < 100; i++) layout.move(settings, limit, 1, -1);
+    assert.ok(before.x + before.w <= 800 && before.y >= 0, 'stays on the HUD');
+    layout.reset(settings, limit);
+    bg.setExample(false);
+    await wait(100);
+    assert.strictEqual(Object.keys(layers).length, 0, 'example off: gone');
+    console.log('ok   0.2.0: move, resize, reset per card; example cards without READY');
     events.emit('shutdown');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

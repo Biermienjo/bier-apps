@@ -2,7 +2,7 @@
   "id": "bier_waze",
   "title": "Bier Waze",
   "description": "Waze on the cluster with the arrival, the next turn and the speed limit, on the cluster and the HUD. BMW's own speed and music player stay. One app, almost no settings.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "language": "en",
   "license": "MIT",
   "vendor": "custom",
@@ -35,6 +35,24 @@
   ],
   "settings": [
     {"key": "cluster", "label": "On the cluster", "type": "bool", "default": true, "hidden": true},
-    {"key": "hud", "label": "On the HUD", "type": "bool", "default": true, "hidden": true}
+    {"key": "hud", "label": "On the HUD", "type": "bool", "default": true, "hidden": true},
+    {"key": "etaClusterX", "label": "Arrival (cluster) left / right", "type": "number", "default": 960, "hidden": true},
+    {"key": "etaClusterY", "label": "Arrival (cluster) up / down", "type": "number", "default": 545, "hidden": true},
+    {"key": "etaClusterS", "label": "Arrival (cluster) size", "type": "number", "default": 100, "hidden": true},
+    {"key": "turnClusterX", "label": "Turn (cluster) left / right", "type": "number", "default": 960, "hidden": true},
+    {"key": "turnClusterY", "label": "Turn (cluster) up / down", "type": "number", "default": 240, "hidden": true},
+    {"key": "turnClusterS", "label": "Turn (cluster) size", "type": "number", "default": 100, "hidden": true},
+    {"key": "limitClusterX", "label": "Limit (cluster) left / right", "type": "number", "default": 640, "hidden": true},
+    {"key": "limitClusterY", "label": "Limit (cluster) up / down", "type": "number", "default": 182, "hidden": true},
+    {"key": "limitClusterS", "label": "Limit (cluster) size", "type": "number", "default": 100, "hidden": true},
+    {"key": "etaHudX", "label": "Arrival (HUD) left / right", "type": "number", "default": 220, "hidden": true},
+    {"key": "etaHudY", "label": "Arrival (HUD) up / down", "type": "number", "default": 270, "hidden": true},
+    {"key": "etaHudS", "label": "Arrival (HUD) size", "type": "number", "default": 100, "hidden": true},
+    {"key": "turnHudX", "label": "Turn (HUD) left / right", "type": "number", "default": 415, "hidden": true},
+    {"key": "turnHudY", "label": "Turn (HUD) up / down", "type": "number", "default": 185, "hidden": true},
+    {"key": "turnHudS", "label": "Turn (HUD) size", "type": "number", "default": 100, "hidden": true},
+    {"key": "limitHudX", "label": "Limit (HUD) left / right", "type": "number", "default": 600, "hidden": true},
+    {"key": "limitHudY", "label": "Limit (HUD) up / down", "type": "number", "default": 90, "hidden": true},
+    {"key": "limitHudS", "label": "Limit (HUD) size", "type": "number", "default": 100, "hidden": true}
   ]
 }

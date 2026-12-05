@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Bier Waze (0.1.1) - one app for Waze on the cluster and the HUD (Nathan, 4 Dec 2026: Bier Cockpit and Bier Route
+ * Bier Waze (0.2.0) - one app for Waze on the cluster and the HUD (Nathan, 4 Dec 2026: Bier Cockpit and Bier Route
  * removed; one app, almost no settings, BMW's own speed and music player, from us only the arrival, the turn and the
  * limit). Built from Bier Route (metil31's Waze ETA iOS, MIT).
  *
@@ -10,8 +10,9 @@
  *   centre screen; the screen reader's reading only when CarPlay sends none.
  * - The turn and the limit: Waze sends neither to the car, so they are read from the centre screen (the Bier Route
  *   Reader tool) whenever Waze is on it, counted down with the car's speed and held a while (countdown.js).
- * - Fixed places: on the cluster the limit sign small top left in Waze's window, the turn card above and the arrival
- *   pill below the map; on the HUD the three where Bier Route had them.
+ * - Places and sizes: every card can be moved and resized on its own (0.2.0, the Move page; layout.js), with example
+ *   cards to set them up parked. Defaults: the limit sign small top left in Waze's window, the turn card above and the
+ *   arrival pill below the map; on the HUD the limit top right.
  * - A probe (for Nathan's test): what CarPlay sends into ProjectedModeGuiding and CarPlayManager goes to the app's log
  *   ("carplay ..."), so a ride shows whether anything beyond the arrival comes.
  */
@@ -29,6 +30,7 @@ const { Odometer, Countdown } = require('./countdown');
 const cards = require('./cards');
 const { decodeWaypoints } = require('./carplay_eta');
 const { createScreen } = require('./screen');
+const { PARTS, rectOf } = require('./layout');
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const POLL_MS = 250;
@@ -38,18 +40,8 @@ const CARPLAY_ETA_MS = 300000;          // CarPlay sends the arrival when it cha
 const PGUIDE = 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding';
 const CARPLAY = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
 
-/** A part's rect from its centre: cluster centres in the central 1088 x 480 area (as Bier Route stored them). */
-const at = (cx, cy, w, h, panel) => ({ x: Math.round(cx + (panel ? ORIGIN.x : 0) - w / 2), y: Math.round(cy + (panel ? ORIGIN.y : 0) - h / 2), w, h });
-const PARTS = [
-    { id: 'eta_cluster', target: 'panel', w: 270, h: 48, rect: at(544, 425, 270, 48, true) },
-    { id: 'turn_cluster', target: 'panel', w: 138, h: 56, turn: true, rect: at(544, 120, 138, 56, true) },
-    // small, top left in Waze's window (Nathan chose the place on his photo, 3 Dec 2026)
-    { id: 'limit_cluster', target: 'panel', w: speedCard.CARD_V.w, h: speedCard.CARD_V.h, limit: true, rect: { x: 608, y: 134, w: 64, h: 96 } },
-    { id: 'eta_hud', target: 'hud', w: 230, h: 46, rect: at(220, 270, 230, 46, false) },
-    { id: 'turn_hud', target: 'hud', w: 118, h: 44, turn: true, rect: at(415, 185, 118, 44, false) },
-    // top right on the HUD (Nathan, 0.1.1); 0.1.0's place lay on BMW's own HUD speed
-    { id: 'limit_hud', target: 'hud', w: 56, h: 56, limit: true, rect: at(600, 90, 56, 56, false) },
-];
+const EXAMPLE_MS = 180000;              // example cards switch themselves off
+const EXAMPLE = { eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'right', distance: '300 m' }, limit: 50 };
 
 function request(command) {
     return new Promise((resolve, reject) => {
@@ -78,6 +70,14 @@ function background({ app, settings, signals, log }) {
 
     const on = (part) => settings.get(part.target === 'hud' ? 'hud' : 'cluster') !== false;
     const want = () => ready && PARTS.some(on);
+    // example cards for setting the places up (also parked, not in READY)
+    let example = false, exampleTimer = null;
+    function setExample(on2) {
+        example = !!on2;
+        clearTimeout(exampleTimer);
+        if (example) exampleTimer = setTimeout(() => setExample(false), EXAMPLE_MS);
+        draw();
+    }
     const fresh = (value, ttl, now) => value && now >= value.at && now - value.at < ttl ? value : null;
 
     /** What is shown now: { eta, etaSource, turn, limit } (also for the screen). */
@@ -106,14 +106,14 @@ function background({ app, settings, signals, log }) {
     }
     function draw() {
         const now = Date.now();
-        const c = current(now);
+        const c = example ? Object.assign({ etaSource: '' }, EXAMPLE) : current(now);
         shown = { eta: c.eta ? cards.etaLabel(c.eta) : null, etaSource: c.etaSource, turn: c.turn ? c.turn.distance : null, limit: c.limit };
         // why there is or is not an arrival, in the log when it changes (0.1.1)
         const why = 'arrival ' + (c.etaSource || 'none') + ', reader ' + (data.code || '-') + ', screen eta ' + (data.eta ? 'yes' : 'no') +
             ', carplay ' + (carplay.eta ? 'eta' : 'no eta') + ' active=' + carplay.active;
-        if (ready && why !== lastWhy) { lastWhy = why; log.info(why); }
+        if (ready && !example && why !== lastWhy) { lastWhy = why; log.info(why); }
         const values = new Map();
-        if (!stopped && ready) for (const part of PARTS) {
+        if (!stopped && (ready || example)) for (const part of PARTS) {
             if (!on(part)) continue;
             const value = part.limit ? (c.limit === null ? null : { kmh: c.limit, speed: null, over: false, signOnly: true })
                 : part.turn ? c.turn : c.eta;
@@ -131,13 +131,14 @@ function background({ app, settings, signals, log }) {
             const wanted = values.has(part) && (part.target !== 'panel' || hasPanel(client));
             let layer = layers.get(part);
             if (!wanted) { if (layer) { client.drop(layer.ref); layers.delete(part); } continue; }
+            const rect = rectOf(settings, part), shape = JSON.stringify(rect);
             if (!layer) {
                 const scale = cards.isClusterEta(part) ? cards.GLASS_SCALE : part.limit ? speedCard.SCALE : cards.TEXTURE_SCALE;
                 const ref = client.image(Object.assign({ target: part.target, klass: 'overlay', z: part.turn ? 13 : 12,
-                    iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit || part.turn ? 5 : 2, contend: 0, yield: 1 }, part.rect));
+                    iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit || part.turn ? 5 : 2, contend: 0, yield: 1 }, rect));
                 if (!ref) continue;
-                layers.set(part, layer = { ref });
-            }
+                layers.set(part, layer = { ref, shape });
+            } else if (layer.shape !== shape) { client.set(layer.ref, rect); layer.shape = shape; }
             const value = values.get(part);
             const key = part.limit ? 's' + value.kmh : part.turn ? [value.kind, value.exit, value.distance, JSON.stringify(value.lanes)].join(':') : cards.etaLabel(value);
             if (layer.key === key) continue;
@@ -231,18 +232,21 @@ function background({ app, settings, signals, log }) {
     settings.onChange(tick);
     app.on('shutdown', () => {
         stopped = true;
-        clearInterval(timer); close();
+        clearInterval(timer); clearTimeout(exampleTimer); close();
         if (!pending && leased) request('stop').catch(() => {});
         watches.forEach((w) => w.stop());
     });
     return {
-        snapshot: () => ({ ready, data, shown, carplay: { active: carplay.active, eta: carplay.eta, age: carplay.at ? Date.now() - carplay.at : null } }),
+        setExample,
+        snapshot: () => ({ example, ready, data, shown, carplay: { active: carplay.active, eta: carplay.eta, age: carplay.at ? Date.now() - carplay.at : null } }),
     };
 }
 
 function start(ctx) {
     const { ui, settings, background, log } = ctx;
     const screen = createScreen({ settings, background });
+    // the example never runs on behind a closed screen
+    if (ui.onVisible) ui.onVisible((name, open) => { if (name === 'MAIN' && !open && background) background.setExample(false); });
     ['BTN_CLUSTER', 'BTN_HUD'].forEach((id) => { try { ctx.hideButton(id); } catch (e) { /* older kit */ } });
     ui.onClick('BTN_CLUSTER', () => settings.set('cluster', settings.get('cluster') === false));
     ui.onClick('BTN_HUD', () => settings.set('hud', settings.get('hud') === false));

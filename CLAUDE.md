@@ -679,3 +679,8 @@ Patch button blindly, it would write the tool's default over these values.
   place lay on BMW's HUD speed). The missing arrival is not explained: 0.1.1 logs "arrival <source>, reader <code>,
   screen eta yes/no, carplay eta/no eta active=..." on each change. Ask for
   `grep -e "arrival" -e "carplay" /var/opt/public/oap/oap_*/data/bier_waze.log | tail -n 30`.
+- Bier Waze 0.2.0: in READY the turn and limit show (5 Dec); every card now moves (10 px) and resizes on its own (Move
+  page, `layout.js`, keys `<card>X/Y/S`), with example cards that also show while parked (off after 3 min or when the
+  screen closes). Still open: the arrival (CarPlay's waypoints came empty; ask for the "arrival ..." log lines taken in
+  READY with a route), and the cluster size test (1088x480 via `tex_size` in `current/waze-on-cluster.conf` plus Bier
+  Map's Patch button, back by restoring the file and patching again; first ask whether Bier Map shows a Patch button).

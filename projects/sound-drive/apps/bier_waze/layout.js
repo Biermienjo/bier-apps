@@ -14,7 +14,9 @@ const PARTS = [
     { id: 'turn_hud', key: 'turnHud', target: 'hud', name: 'Turn', turn: true, w: 118, h: 44, cx: 415, cy: 185, sw: 118, sh: 44 },
     { id: 'limit_hud', key: 'limitHud', target: 'hud', name: 'Limit', limit: true, w: 56, h: 56, cx: 600, cy: 90, sw: 56, sh: 56 },
 ];
-const AREA = { panel: { w: 1920, h: 720 }, hud: { w: 800, h: 480 } };
+// 0.2.2: the cluster's cards live in the map window (cluster-render's `map` target, 1088 x 480 at 416,120 of the
+// panel): a layer on `panel` made BMW take its own boxes away, the music player too. Places stay saved in panel pixels.
+const AREA = { panel: { x: 416, y: 120, w: 1088, h: 480 }, hud: { x: 0, y: 0, w: 800, h: 480 } };
 const STEP = 10, SIZES = [60, 70, 80, 90, 100, 110, 120, 135, 150, 170, 200];
 
 const number = (settings, key, fallback) => { const v = settings.get(key); return typeof v === 'number' && isFinite(v) ? v : fallback; };
@@ -26,13 +28,14 @@ function centreOf(settings, part) {
 function rectOf(settings, part) {
     const area = AREA[part.target], k = sizeOf(settings, part) / 100, c = centreOf(settings, part);
     const w = Math.round(part.sw * k), h = Math.round(part.sh * k);
-    return { x: Math.max(0, Math.min(area.w - w, Math.round(c.cx - w / 2))), y: Math.max(0, Math.min(area.h - h, Math.round(c.cy - h / 2))), w, h };
+    return { x: Math.max(area.x, Math.min(area.x + area.w - w, Math.round(c.cx - w / 2))),
+        y: Math.max(area.y, Math.min(area.y + area.h - h, Math.round(c.cy - h / 2))), w, h };
 }
 /** Moves a card 10 px (dx, dy are -1, 0 or 1), staying on its screen. */
 function move(settings, part, dx, dy) {
     const area = AREA[part.target], c = centreOf(settings, part);
-    if (dx) settings.set(part.key + 'X', Math.max(0, Math.min(area.w, c.cx + dx * STEP)));
-    if (dy) settings.set(part.key + 'Y', Math.max(0, Math.min(area.h, c.cy + dy * STEP)));
+    if (dx) settings.set(part.key + 'X', Math.max(area.x, Math.min(area.x + area.w, c.cx + dx * STEP)));
+    if (dy) settings.set(part.key + 'Y', Math.max(area.y, Math.min(area.y + area.h, c.cy + dy * STEP)));
 }
 function resize(settings, part, by) {
     const i = Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(sizeOf(settings, part)) + by));

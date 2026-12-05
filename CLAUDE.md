@@ -688,3 +688,9 @@ Patch button blindly, it would write the tool's default over these values.
   "17:56 arrival / 1:24 hr · 127 km". The reader knew no "h:mm hr" duration and its trip row box (to x 310) cut the
   longer line; now `#:##hr` / `##:##hr` and x 345. Checked on his screenshot and on a crop of the card only
   (`test/waze-eta-reader/crops`). Trips of an hour or more never had an arrival before this.
+- Breakthrough drive (5 Dec 2026, 1088x480 test active: conf `tex_size = 1088x480` and CarPlay patched at
+  1088x480/504x368+286+72; backup `/var/opt/waze-on-cluster/conf-backup.conf` holds 1632x720; back = restore it, Bier
+  Map Remove patch + Patch, restart): arrival, turn and limit all show in the cluster (from Bier Waze; Waze itself still
+  draws only the map). BMW's music player went away when the first card appeared: a layer on the `panel` target takes
+  BMW's own boxes. Bier Waze 0.2.2 draws the cluster cards on the `map` target (the map window, panel 416,120
+  1088 x 480); saved places stay in panel pixels, kept inside the window. Not tried on the car.

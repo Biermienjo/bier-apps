@@ -22,7 +22,6 @@ const fs = require('fs');
 const mgu = require('./kit/mgu');
 const { conditionOf } = require('./kit/car');
 const { ClusterRender } = require('./cluster_render_client');
-const { ORIGIN, hasPanel } = require('./kit/cluster-panel');
 const G = require('./kit/gauges');
 const { watchRetry } = require('./kit/watch-retry');
 const speedCard = require('./limit_card');
@@ -30,7 +29,14 @@ const { Odometer, Countdown } = require('./countdown');
 const cards = require('./cards');
 const { decodeWaypoints } = require('./carplay_eta');
 const { createScreen } = require('./screen');
-const { PARTS, rectOf } = require('./layout');
+const { PARTS, AREA, rectOf } = require('./layout');
+// where a card is drawn: the cluster's on the map window (never on `panel`, see layout.js), in its own pixels
+const targetOf = (part) => (part.target === 'panel' ? 'map' : part.target);
+const placeOf = (settings, part) => {
+    const r = rectOf(settings, part);
+    return part.target === 'panel' ? { x: r.x - AREA.panel.x, y: r.y - AREA.panel.y, w: r.w, h: r.h } : r;
+};
+const hasMap = (client) => String(client.targets || '').split(',').some((t) => /^map:/.test(t));
 
 const SOCKET = '/run/waze-eta-reader/control.sock';
 const POLL_MS = 250;
@@ -128,13 +134,13 @@ function background({ app, settings, signals, log }) {
         }
         if (!connected) return;
         for (const part of PARTS) {
-            const wanted = values.has(part) && (part.target !== 'panel' || hasPanel(client));
+            const wanted = values.has(part) && (part.target !== 'panel' || hasMap(client));
             let layer = layers.get(part);
             if (!wanted) { if (layer) { client.drop(layer.ref); layers.delete(part); } continue; }
-            const rect = rectOf(settings, part), shape = JSON.stringify(rect);
+            const rect = placeOf(settings, part), shape = JSON.stringify(rect);
             if (!layer) {
                 const scale = cards.isClusterEta(part) ? cards.GLASS_SCALE : part.limit ? speedCard.SCALE : cards.TEXTURE_SCALE;
-                const ref = client.image(Object.assign({ target: part.target, klass: 'overlay', z: part.turn ? 13 : 12,
+                const ref = client.image(Object.assign({ target: targetOf(part), klass: 'overlay', z: part.turn ? 13 : 12,
                     iw: part.w * scale, ih: part.h * scale, sampling: 'bilinear', fps: part.limit || part.turn ? 5 : 2, contend: 0, yield: 1 }, rect));
                 if (!ref) continue;
                 layers.set(part, layer = { ref, shape });

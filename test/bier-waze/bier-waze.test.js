@@ -70,7 +70,7 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     await wait(300);
     assert.strictEqual(bg.snapshot().shown.eta, '18:42  ·  24 min  ·  19 km');
     assert.strictEqual(bg.snapshot().shown.etaSource, 'carplay');
-    assert.strictEqual(on('panel').length, 1, 'the arrival pill on the cluster (no turn or limit without Waze on screen)');
+    assert.strictEqual(on('map').length, 1, 'the arrival pill on the cluster (no turn or limit without Waze on screen)');
     assert.strictEqual(on('hud').length, 1, 'and on the HUD');
     assert.ok(logs.some((l) => /^carplay waypoints: /.test(l)) && logs.some((l) => /^carplay projectedGuidanceActive: /.test(l)), 'the probe logs what CarPlay sends');
     console.log('ok   the arrival from CarPlay with Waze not on the screen, on the cluster and the HUD');
@@ -80,13 +80,13 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     await wait(400);
     assert.ok(asked.indexOf('start') >= 0 && asked.indexOf('limit') >= 0, 'the reader is asked: ' + asked.join(' '));
     assert.strictEqual(bg.snapshot().shown.etaSource, 'carplay', 'CarPlay\'s arrival wins over the screen\'s');
-    assert.strictEqual(on('panel').length, 3, 'cluster: arrival, turn, limit');
+    assert.strictEqual(on('map').length, 3, 'cluster: arrival, turn, limit');
     assert.strictEqual(on('hud').length, 3, 'HUD: arrival, turn, limit');
-    const sign = on('panel').find((l) => l.w === 64);
-    assert.ok(sign && sign.x === 608 && sign.y === 134, 'the limit sign small, top left in Waze\'s window');
+    const sign = on('map').find((l) => l.w === 64);
+    assert.ok(sign && sign.x === 192 && sign.y === 14, 'the limit sign small, top left in Waze\'s window');
     // 0.1.1: the limit is the sign alone (corners see-through: no card, no speed beside it), top right on the HUD
-    for (const target of ['panel', 'hud']) {
-        const l = on(target).find((x) => (target === 'panel' ? x.w === 64 : x.w === 56));
+    for (const target of ['map', 'hud']) {
+        const l = on(target).find((x) => (target === 'map' ? x.w === 64 : x.w === 56));
         assert.ok(l && l.px, target + ': the sign is drawn');
         const alpha = (x, y) => l.px[(y * l.iw + x) * 4 + 3];
         assert.strictEqual(alpha(3, 3) + alpha(l.iw - 4, l.ih - 4), 0, target + ': nothing around the sign');
@@ -99,12 +99,13 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     const drove = 72 / 3.6 * (Date.now() - t0 + 400) / 1000;
     const d = Number(String(bg.snapshot().shown.turn).replace(' m', ''));
     assert.ok(Math.abs(300 - drove - d) <= 15, 'the turn counted down with the speed: ' + d);
+    assert.strictEqual(on('panel').length, 0, 'nothing on the whole panel: BMW keeps its boxes (the music player)');
     console.log('ok   with Waze on the screen: turn counted down, limit sign; CarPlay\'s arrival kept');
     // the HUD switched off: only the cluster
     settings.set('hud', false);
     await wait(300);
     assert.strictEqual(on('hud').length, 0, 'HUD off: nothing there');
-    assert.strictEqual(on('panel').length, 3);
+    assert.strictEqual(on('map').length, 3);
     // the route ends: CarPlay says no guidance, Waze gone from the screen
     hooks.CarPlayManager.projectedGuidanceActive(false);
     answer = { code: 'hidden' };
@@ -122,7 +123,7 @@ const on = (target) => Object.keys(layers).map((k) => layers[k]).filter((l) => l
     settings.set('hud', true);
     bg.setExample(true);
     await wait(300);
-    assert.strictEqual(on('panel').length, 3, 'example: all three on the cluster');
+    assert.strictEqual(on('map').length, 3, 'example: all three on the cluster');
     assert.strictEqual(on('hud').length, 3, 'and on the HUD');
     const limit = layout.PARTS.find((p) => p.id === 'limit_hud');
     const before = on('hud').find((l) => l.w === 56);

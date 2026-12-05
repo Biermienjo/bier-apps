@@ -665,3 +665,11 @@ repeatedly unless the car is in READY or the driver just did something. Not trie
   failed first link waited 30 s. Now a saved "out" is acted on for a car already READY when the link comes up, the link
   is retried every 3 s while the seat is saved back, and the brake is watched for 2 minutes from the app's start.
   Not tried on the car. If it still stays back: `grep "easy exit" /var/opt/public/oap/oap_*/data/scaune_calde_ro.log | tail -n 30`.
+
+### What the car tells CarPlay about the cluster screen (read on the car, 5 Dec 2026)
+carplay 22.28.3 (build 5de62156) is patched in memory only (`/var/opt/waze-on-cluster/inmem-carplay.json`; the file on
+disk stays original), waze-on-cluster tool 2.9.4: `--panel high --res 1632x720 --safe 840x570+396+40` (mapurl and showui
+edits too), `tex_size = 1632x720`, `map.state.conf` cluster = 1, hud = 1, hud_width_pct 85. With this large safe area
+Waze still draws only the map in the cluster stream during a route: no ETA card, turn card or limit (Nathan). So the
+turn and limit stay a matter of reading the centre screen (Bier Waze). No other size was tried: don't press Bier Map's
+Patch button blindly, it would write the tool's default over these values.

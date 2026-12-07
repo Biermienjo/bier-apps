@@ -47,7 +47,7 @@ const PGUIDE = 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedMod
 const CARPLAY = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
 
 const EXAMPLE_MS = 180000;              // example cards switch themselves off
-const EXAMPLE = { eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'right', distance: '300 m', then: 'left', lanes: [{ kind: 'left' }, { kind: 'straight' }, { kind: 'right', active: true }] }, limit: 50 };
+const EXAMPLE = { eta: { arrival: '16:28', duration: '12 min', distance: '6 km' }, turn: { kind: 'right', distance: '300 m', then: 'left', lanes: [{ kind: 'left' }, { kind: 'straight-right', active: true }, { kind: 'right' }] }, limit: 50 };
 
 function request(command) {
     return new Promise((resolve, reject) => {

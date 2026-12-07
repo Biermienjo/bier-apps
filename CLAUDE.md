@@ -716,3 +716,10 @@ Patch button blindly, it would write the tool's default over these values.
   (all lane rows and the one "then" correct; the 52 full-screen frames' rows checked by eye on a sample). The frames are
   in `../split screen.tar` and `../Full screen .tar` (outside the repo, they show the map). Also fixed: an area ending
   before it started crashed `line()` (a centred split card). Not tried on the car.
+- Reader 0.8.0 / Bier Waze 0.4.0 (Nathan's 13 day-style screens, 7 Dec 2026; not tried on the car): in Waze's day style
+  no arrival, no split-screen turn and (for lack of Waze evidence) no limit showed. The light arrival card, split arrival
+  row and split turn card are now read from a negative copy (`dayFrame`; the full-screen turn card stays black), and a
+  light dock is recognised by Waze's light-blue tile (`hasWazeTile`). One arrow going straight and off to a side is a
+  lane kind of its own (`straight-right` / `straight-left`, `active` = the straight part lit, `branch` = the side part),
+  drawn as such. The split card with a road name centres its icon lower. All 13 read right and the 84 night frames read
+  as before (except 3 combined lanes, now right). Not seen: day-style alerts, "then" row, roundabout.

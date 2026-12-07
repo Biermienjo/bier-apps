@@ -83,3 +83,27 @@ console.log('ok   the card and the sign lower down, with the top buttons shown')
 assert.deepStrictEqual(turn(['split-card-centred-11'], 'dashboard'), { kind: 'straight', distance: '1.1 km' });
 assert.strictEqual(limit(['split-sign-centred'], 'dashboard'), 120);
 console.log('ok   a split-screen card with its first row centred');
+
+// 0.8.0: Waze's day style (Nathan's screens, 7 Dec 2026; no street names), and one arrow that goes straight on and off
+{
+    const { hasWazeDock } = require('../../projects/sound-drive/tools/waze-eta-reader/ocr');
+    const marks = (t) => t.lanes.map((l) => l.kind + (l.active ? '*' : '') + (l.branch ? '+' : '')).join(' ');
+    const arrival = (name) => { const e = readEta(frame([name]), 1920, 720, templates); return e && [e.arrival, e.duration, e.distance, e.layout]; };
+    assert.deepStrictEqual(arrival('day-full-eta'), ['12:47', '30 min', '54 km', 'fullscreen']);
+    assert.deepStrictEqual(arrival('day-split-eta'), ['12:48', '47 min', '84 km', 'dashboard']);
+    assert.ok(hasWazeDock(frame(['day-dock']), 1920, 720), 'the Waze tile in a light dock');
+    assert.ok(!hasWazeDock(frame([]), 1920, 720));
+    console.log('ok   day style: arrival in both layouts and the dock');
+    for (const [name, layout, distance, lanes] of [
+        ['day-full-lanes-straight-right', 'fullscreen', '270 m', 'straight straight-right right* right*'],
+        ['day-full-lanes-lit-straight', 'fullscreen', '800 m', 'straight* straight* straight-right* right'],
+        ['night-full-lanes-straight-right', 'fullscreen', '480 m', 'straight* straight-right* right'],
+        ['day-split-card-lanes', 'dashboard', '1 km', 'straight straight right* right*'],
+        ['day-split-card-lanes-one-off', 'dashboard', '790 m', 'straight* straight* straight* right'],
+    ]) {
+        const t = turn([name], layout);
+        assert.ok(t && t.lanes, name + ': ' + JSON.stringify(t));
+        assert.deepStrictEqual([t.distance, marks(t)], [distance, lanes], name);
+    }
+    console.log('ok   day style turn cards, and straight + right in one lane');
+}

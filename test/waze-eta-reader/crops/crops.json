@@ -22,5 +22,13 @@
   "split-then-right": [1196, 40, 714, 320],
   "split-lanes-straight": [1196, 40, 714, 320],
   "split-lanes-right": [1196, 40, 714, 320],
-  "split-lanes-two": [1196, 40, 714, 320]
+  "split-lanes-two": [1196, 40, 714, 320],
+  "day-full-eta": [180, 560, 600, 130],
+  "day-full-lanes-straight-right": [165, 20, 640, 430],
+  "day-full-lanes-lit-straight": [165, 20, 640, 295],
+  "night-full-lanes-straight-right": [165, 20, 640, 340],
+  "day-split-card-lanes": [1200, 10, 708, 310],
+  "day-split-card-lanes-one-off": [1200, 10, 708, 310],
+  "day-split-eta": [410, 612, 740, 84],
+  "day-dock": [30, 200, 100, 100]
 }

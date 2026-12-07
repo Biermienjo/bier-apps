@@ -189,8 +189,54 @@ function candidates(glyphs, layout, templates) {
     return out.sort((a, b) => a.cost - b.cost);
 }
 
+/*
+ * 0.8.0: Waze's day style (Nathan's screens, 7 Dec 2026): the arrival card, the split screen's arrival row and its turn
+ * card are light with black text (the full-screen turn card stays black). A copy of the picture with those light areas
+ * turned negative reads like the night style. null when none of them is light.
+ */
+const DAY_AREAS = [[150, 372, 520, 470], [284, 414, 760, 460], [826, 16, 1262, 200]];      // reference pixels, sampled
+const DAY_INVERT = [[108, 366, 540, 478], [112, 406, 782, 468], [806, 8, 1272, 320]];
+const days = new WeakMap();                     // a picture's copy is made once, for the arrival and the turn
+function dayFrame(frame, width, height) {
+    if (!days.has(frame)) days.set(frame, makeDayFrame(frame, width, height));
+    return days.get(frame);
+}
+function makeDayFrame(frame, width, height) {
+    const sx = width / 1280, sy = height / 480;
+    const light = DAY_AREAS.map(([x0, y0, x1, y1]) => {
+        let n = 0, bright = 0;
+        for (let y = y0; y < y1; y += 5) for (let x = x0; x < x1; x += 7) {
+            bright += +(frame[(Math.round(y * sy) * width + Math.round(x * sx)) * 4 + 1] > 160); n++;
+        }
+        return bright / n > 0.7;
+    });
+    if (!light.some(Boolean)) return null;
+    const out = Buffer.from(frame), done = new Uint8Array(width * height);
+    DAY_INVERT.forEach(([x0, y0, x1, y1], k) => {
+        if (!light[k]) return;
+        for (let y = Math.round(y0 * sy); y < Math.round(y1 * sy); y++) {
+            for (let x = Math.round(x0 * sx); x < Math.min(width, Math.round(x1 * sx)); x++) {
+                const p = y * width + x;
+                if (done[p]) continue;
+                done[p] = 1;
+                const i = p * 4;
+                out[i] = 255 - out[i]; out[i + 1] = 255 - out[i + 1]; out[i + 2] = 255 - out[i + 2];
+            }
+        }
+    });
+    out.day = true;
+    return out;
+}
+
 function readEta(frame, width, height, templates) {
     if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return null;
+    const night = readEtaAsIs(frame, width, height, templates);
+    if (night || frame.day) return night;
+    const day = dayFrame(frame, width, height);
+    return day ? readEtaAsIs(day, width, height, templates) : null;
+}
+
+function readEtaAsIs(frame, width, height, templates) {
     const reads = [];
     for (const layout of Object.keys(AREAS)) for (const threshold of [187, 208, 166, 227]) {
         const lines = AREAS[layout].map((r) => line(frame, width, height, r, threshold));
@@ -397,6 +443,24 @@ function arrowOf(frame, width, a, g) {
     const head = centre(g.y0, g.y0 + Math.round(h * 0.45)), foot = centre(g.y0 + Math.round(h * 0.7), g.y1);
     if (head === null || foot === null) return null;
     const lean = (head - foot) / w;
+    // 0.8.0: one arrow that goes straight on and branches off: the topmost head stands over the foot while the glyph
+    // reaches much further to one side
+    const top = centre(g.y0, g.y0 + Math.max(2, Math.round(h * 0.22)));
+    const toRight = g.x1 - foot, toLeft = foot - g.x0;
+    if (top !== null && Math.abs(top - foot) / w < 0.17 && Math.max(toRight, toLeft) > 1.7 * Math.min(toRight, toLeft)) {
+        const dir = toRight > toLeft ? 'right' : 'left';
+        // which part is lit: the straight one (over the foot) or the branch (the far side)
+        const reach = Math.min(toRight, toLeft);
+        let stemSum = 0, stemN = 0, sideSum = 0, sideN = 0;
+        for (let y = g.y0; y < g.y1; y++) for (let x = g.x0; x < g.x1; x++) {
+            if (!a.ink(x, y)) continue;
+            const v = frame[(y * width + x) * 4 + 1];
+            if (y < g.y0 + h * 0.22) { stemSum += v; stemN++; }
+            else if (dir === 'right' ? x > foot + reach + 1 : x < foot - reach - 1) { sideSum += v; sideN++; }
+        }
+        const stem = stemN ? stemSum / stemN : 0, side = sideN ? sideSum / sideN : 0;
+        return { kind: 'straight-' + dir, bright: Math.max(stem, side), stem, side };
+    }
     let sum = 0, n = 0;
     for (let y = g.y0; y < g.y1; y++) for (let x = g.x0; x < g.x1; x++) if (a.ink(x, y)) { sum += frame[(y * width + x) * 4 + 1]; n++; }
     return { kind: lean > 0.16 ? 'right' : lean < -0.16 ? 'left' : 'straight', bright: n ? sum / n : 0 };
@@ -407,7 +471,9 @@ function readLanes(frame, width, height, layout) {
     const area = LANE_AREA[layout];
     if (!area) return null;
     const sy = height / 480, sx = width / 1280;
-    const a = cardBlocks(frame, width, height, area[4], area[0], area[1], area[2], area[3]);
+    // turned negative, the day style's faint lanes are darker than the night's
+    const day = frame.day && layout === 'dashboard';           // there the card's own edge must stay outside the area
+    const a = cardBlocks(frame, width, height, day ? 70 : area[4], day ? 815 : area[0], day ? 1255 : area[1], area[2], area[3]);
     for (const row of rowsOf(a)) {
         const h = (row.y1 - row.y0) / sy;
         if (h < 22 || h > 44) continue;
@@ -422,7 +488,9 @@ function readLanes(frame, width, height, layout) {
         if (lanes.some(l => !l)) continue;
         const brightest = Math.max(...lanes.map(l => l.bright));
         if (brightest < 200) continue;                         // no lane marked: not trusted
-        return lanes.map(l => ({ kind: l.kind, active: l.bright >= brightest - 35, branch: false }));
+        const lit = (v) => v >= brightest - 40;
+        return lanes.map(l => (l.kind.startsWith('straight-') ? { kind: l.kind, active: lit(l.stem), branch: lit(l.side) }
+            : { kind: l.kind, active: lit(l.bright), branch: false }));
     }
     return null;
 }
@@ -533,22 +601,33 @@ function turnAreas(frame, width, height, layout) {
 
 function readTurn(frame, width, height, templates, layout) {
     if (frame.length !== width * height * 4) return null;
+    if (!frame.day && layout === 'dashboard') {                       // 0.8.0: the split screen's card in the day style
+        const day = dayFrame(frame, width, height);
+        if (day) frame = day;
+    }
     const areas = turnAreas(frame, width, height, layout);
     if (!areas) return null;
     const exit = roundabout(frame, width, height, areas[0], templates);
     if (exit === 0) return null;
-    const fork = exit === null ? readFork(frame, width, height, areas[0]) : null;
+    // 0.8.0: the split card with a road name under the distance centres its icon on both rows, so lower
+    const icons = layout === 'dashboard' ? [areas[0], [areas[0][0], areas[0][1] + 32, areas[0][2], areas[0][3] + 32]] : [areas[0]];
+    let fork = null;
+    if (exit === null) for (const rect of icons) { fork = fork || readFork(frame, width, height, rect); }
     const lanes = exit === null ? readLanes(frame, width, height, layout) : null;
     const then = readThen(frame, width, height, layout);
     for (const threshold of TURN_THRESHOLDS) {
         let kind = fork || 'roundabout';
         if (exit === null && !fork) {
-            const arrow = line(frame, width, height, areas[0], threshold);
-            const glyph = arrow[0];
-            const valid = arrow.length === 1 && glyph.height >= height * 0.055 && glyph.aspect >= 0.3 && glyph.aspect <= 1.1;
-            const ranks = valid ? Object.keys(ARROWS).map(kind => ({ kind, cost: arrowCost(glyph, ARROWS[kind]) }))
-                .sort((a, b) => a.cost - b.cost) : null;
-            if (ranks && ranks[0].cost <= 0.15 && ranks[1].cost - ranks[0].cost >= 0.13) kind = ranks[0].kind;
+            let known = null;
+            for (const rect of icons) {
+                const arrow = line(frame, width, height, rect, threshold);
+                const glyph = arrow[0];
+                const valid = arrow.length === 1 && glyph.height >= height * 0.055 && glyph.aspect >= 0.3 && glyph.aspect <= 1.1;
+                const ranks = valid ? Object.keys(ARROWS).map(kind => ({ kind, cost: arrowCost(glyph, ARROWS[kind]) }))
+                    .sort((a, b) => a.cost - b.cost) : null;
+                if (ranks && ranks[0].cost <= 0.15 && ranks[1].cost - ranks[0].cost >= 0.13) { known = ranks[0].kind; break; }
+            }
+            if (known) kind = known;
             else if (lanes) kind = 'lanes';
             else kind = 'other';        // 0.5.0: an icon not known: the distance is still worth showing
         }
@@ -648,9 +727,32 @@ const WAZE_DOCK_CAR = [
     '011111111111', '011110111011', '011110110111', '111111000110', '111111111110', '011111111110', '000001111100', '000001110000',
 ].join('');
 
+// 0.8.0: in the day style the dock is light and the icon's shape is not found: its light-blue tile with the white
+// ghost and its black lines says Waze just as well
+function hasWazeTile(frame, width, height) {
+    const sx = width / 1920, sy = height / 720;
+    const cyan = (i) => frame[i] < 90 && frame[i + 1] > 170 && frame[i + 1] < 235 && frame[i + 2] > 230;
+    let x0 = width, x1 = 0, y0 = height, y1 = 0;
+    for (let y = 0; y < height; y += 2) for (let x = 0; x < Math.round(140 * sx); x += 2) {
+        if (!cyan((y * width + x) * 4)) continue;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const w = (x1 - x0) / sx, h = (y1 - y0) / sy;
+    if (!(w >= 70 && w <= 100 && h >= 70 && h <= 100)) return false;
+    let n = 0, blue = 0, white = 0, black = 0;
+    for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+        const i = (y * width + x) * 4;
+        n++;
+        if (cyan(i)) blue++;
+        else if (Math.min(frame[i], frame[i + 1], frame[i + 2]) > 225) white++;
+        else if (Math.max(frame[i], frame[i + 1], frame[i + 2]) < 60) black++;
+    }
+    return blue / n > 0.35 && white / n > 0.15 && black / n > 0.03;
+}
+
 function hasWazeDock(frame, width, height) {
     if (frame.length !== width * height * 4 || Math.abs(width / height - 8 / 3) > 0.03) return false;
-    return [0, 61, 73, 122, 146].some(offset => {
+    return hasWazeTile(frame, width, height) || [0, 61, 73, 122, 146].some(offset => {
         const glyphs = line(frame, width, height, [22, 149 + offset, 67, 205 + offset], 172);
         return glyphs.length === 1 && glyphs[0].height >= height * 0.050 && glyphs[0].height <= height * 0.077 &&
             glyphs[0].aspect >= 0.83 && glyphs[0].aspect <= 1.16 &&

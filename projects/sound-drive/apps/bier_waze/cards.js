@@ -39,8 +39,25 @@ function drawLanes(cv, lanes, cx, y, width) {
     });
 }
 
-/** A small arrow for the "then" row and the lanes: kind 'left' | 'right' | 'straight', centred on x, y. */
-function smallArrow(cv, x, y, kind, color, s) {
+/**
+ * A small arrow for the "then" row and the lanes: kind 'left' | 'right' | 'straight', centred on x, y. 0.4.0:
+ * 'straight-left' | 'straight-right' too: one stem, a head on top and a branch to the side, each in its own colour
+ * (color for the straight part, side for the branch; the lit one is drawn last, over the other).
+ */
+function smallArrow(cv, x, y, kind, color, s, side) {
+    if (kind.startsWith('straight-')) {
+        const d = kind === 'straight-left' ? -1 : 1, sideColor = side || color, x0 = x - 3 * d * s;
+        const straight = () => {
+            cv.polyline([[x0, y + 9 * s], [x0, y - 8 * s]], 3 * s, color);
+            cv.polyline([[x0 - 4 * s, y - 4 * s], [x0, y - 9 * s], [x0 + 4 * s, y - 4 * s]], 3 * s, color);
+        };
+        const branch = () => {
+            cv.polyline([[x0, y + 6 * s], [x0 + 3 * d * s, y + 2 * s], [x0 + 10 * d * s, y + 2 * s]], 3 * s, sideColor);
+            cv.polyline([[x0 + 6 * d * s, y - 2 * s], [x0 + 10 * d * s, y + 2 * s], [x0 + 6 * d * s, y + 6 * s]], 3 * s, sideColor);
+        };
+        if (sideColor === '#ffffff' && color !== '#ffffff') { straight(); branch(); } else { branch(); straight(); }
+        return;
+    }
     if (kind === 'straight') {
         cv.polyline([[x, y + 8 * s], [x, y - 7 * s]], 3 * s, color);
         cv.polyline([[x - 5 * s, y - 2 * s], [x, y - 8 * s], [x + 5 * s, y - 2 * s]], 3 * s, color);
@@ -77,7 +94,8 @@ function drawTurn(part, value) {
     let at = 40;
     if (lanes) {
         const step = Math.min(30, (w - 16) / lanes.length), first = w / 2 - step * (lanes.length - 1) / 2;
-        lanes.forEach((lane, i) => smallArrow(cv, first + step * i, at + 12, lane.kind, lane.active ? '#ffffff' : '#666c75', 1));
+        const colour = (on) => (on ? '#ffffff' : '#666c75');
+        lanes.forEach((lane, i) => smallArrow(cv, first + step * i, at + 12, lane.kind, colour(lane.active), 1, colour(lane.branch)));
         at += 28;
     }
     if (value.then) {
